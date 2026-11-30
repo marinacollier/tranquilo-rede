@@ -44,10 +44,13 @@ for (const x of novas) {
       'Origem': { rich_text: txt(origem) }, 'Recebida em': { date: { start: x.criado_em } }, 'Status': { select: { name: 'Nova' } } },
       children: linhas.map(([k, v]) => ({ object: 'block', type: 'bulleted_list_item', bulleted_list_item: { rich_text: [{ type: 'text', text: { content: `${k}: ` }, annotations: { bold: true } }, ...txt(v)] } })) };
     const r = await fetch('https://api.notion.com/v1/pages', { method: 'POST', headers: { Authorization: `Bearer ${NT}`, 'Notion-Version': '2022-06-28', 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
-    if (!r.ok) throw new Error(`Notion ${r.status}`); const pg = await r.json();
+    if (!r.ok) { const j = await r.json().catch(() => ({}));
+      // O código e a mensagem do Notion dizem o que falta (ex.: object_not_found = integração não ligada à página). Sem dados da casa.
+      throw new Error(`Notion ${r.status} ${j.code || ''}: ${String(j.message || '').replace(/[^\s@]+@[^\s@]+/g, '[e-mail]').slice(0, 140)}`); }
+    const pg = await r.json();
     await sql(`update candidaturas_casas set notion_page = ${lit(pg.url)}, notion_em = now()${par ? `, parecer_ia = ${lit(par)}` : ''} where id = ${lit(x.id)}`);
     ok++;
-  } catch (e) { falhas++; console.log(`falha numa candidata: ${String(e.message).slice(0, 60)}`); }
+  } catch (e) { falhas++; console.log(`falha numa candidata: ${String(e.message).slice(0, 200)}`); }
 }
 console.log(`Candidatas: ${novas.length} novas · ${ok} no Notion · ${ia} com parecer da IA · ${falhas} falhas`);
 if (falhas) process.exitCode = 1;
