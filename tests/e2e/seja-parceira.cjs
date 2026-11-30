@@ -18,28 +18,44 @@ const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok
     await p.goto(B + 'seja-parceira.html?utm_source=instagram&utm_medium=social&utm_campaign=sp'); await p.waitForSelector('#f');
     ok(/Seja uma casa parceira do Tranquilo/.test(await p.textContent('h1')), 'página pública abre sem login');
     ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no celular, nada passa da largura da tela');
-    // "Não é o modelo": o resto some e dá para enviar só com o básico.
-    await p.check('input[name="modelo"][value="nao"]');
-    ok(await p.$eval('#resto', (x) => x.classList.contains('oculto')), '"não é o modelo" esconde as outras perguntas');
-    await p.check('input[name="modelo"][value="sim"]');
-    ok(!(await p.$eval('#resto', (x) => x.classList.contains('oculto'))), 'quem topa o modelo vê o formulário inteiro');
-    await p.click('#enviar'); await p.waitForTimeout(200);
-    ok(/Falta: Nome do espaço/.test(await p.textContent('#erro')), 'sem preencher, diz o que falta');
-    await p.fill('[name="nome_espaco"]', 'Café Sim Teste'); await p.fill('[name="cidade_uf"]', 'Santo André/SP'); await p.fill('[name="nome"]', 'Ana Souza');
-    await p.fill('[name="funcao"]', 'Proprietária'); await p.fill('[name="whatsapp"]', '11 98888-7777');
-    await p.check('input[name="tipo"][value="cafe_bar"]'); await p.fill('[name="capacidade"]', '90');
-    await p.check('input[name="publico"][value="sim"]');
+    ok(/Etapa 1 de 8/.test(await p.textContent('#progresso')), 'formulário em etapas, com progresso (1 de 8)');
+    const seguir = async () => { await p.click('#avancar'); await p.waitForTimeout(250); };
+    await seguir();
+    ok(/Falta: Nome do espaço/.test(await p.textContent('#erro')) && (await p.$$('.q.falta')).length >= 3 && /Etapa 1 de 8/.test(await p.textContent('#progresso')), 'sem preencher, não avança e marca o que falta em cada campo');
+    await p.fill('[name="nome_espaco"]', 'Café Sim Teste'); await p.fill('[name="cidade_uf"]', 'Santo André/SP'); await p.check('input[name="tipo"][value="cafe_bar"]');
+    ok(!(await p.$('.q.falta input[name="nome_espaco"]')), 'o aviso some assim que a pessoa responde');
+    await seguir();
+    await p.fill('[name="nome"]', 'Ana Souza'); await p.fill('[name="funcao"]', 'Proprietária'); await p.fill('[name="whatsapp"]', '11 9888');
+    await seguir(); ok(/DDD/.test(await p.textContent('#erro')), 'WhatsApp curto demais: pede o DDD');
+    await p.fill('[name="whatsapp"]', '11 98888-7777'); await seguir();
+    // "Não é o modelo": as etapas de detalhe somem e sobra só confirmar a privacidade.
+    await p.check('input[name="modelo"][value="nao"]'); await p.waitForTimeout(150);
+    ok(await p.$eval('#resto', (x) => x.classList.contains('oculto')) && /Etapa 3 de 4/.test(await p.textContent('#progresso')), '"não é o modelo" pula as perguntas de detalhe (3 de 4)');
+    await p.check('input[name="modelo"][value="sim"]'); await p.waitForTimeout(150);
+    ok(!(await p.$eval('#resto', (x) => x.classList.contains('oculto'))) && /Etapa 3 de 8/.test(await p.textContent('#progresso')), 'quem topa o modelo segue o formulário inteiro');
+    await seguir();
+    await p.fill('[name="capacidade"]', '90'); await p.check('input[name="publico"][value="sim"]');
     for (const v of ['som', 'mobiliario', 'experiencia']) await p.check(`input[name="recursos"][value="${v}"]`);
-    await p.check('input[name="equipe"][value="social"]'); await p.check('input[name="responsavel"][value="proprietario"]');
+    await seguir();
+    await p.check('input[name="equipe"][value="social"]'); await p.check('input[name="responsavel"][value="proprietario"]'); await seguir();
     await p.check('input[name="dias_fortes"][value="sex"]'); await p.check('input[name="dias_interesse"][value="qui"]');
-    await p.check('input[name="frequencia"][value="4-7"]'); await p.check('input[name="antecedencia"][value="2m"]'); await p.check('input[name="implantacao"][value="progressivo"]');
+    ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'os 7 dias cabem numa linha no celular');
+    await p.check('input[name="frequencia"][value="4-7"]'); await p.check('input[name="antecedencia"][value="2m"]'); await seguir();
+    await p.check('input[name="implantacao"][value="progressivo"]');
     for (const v of ['frequentadores', 'whatsapp']) await p.check(`input[name="comunidade"][value="${v}"]`);
+    await seguir();
+    await p.click('#voltar'); await p.waitForTimeout(200);
+    ok(await p.isChecked('input[name="implantacao"][value="progressivo"]'), 'voltar uma etapa mantém o que já foi respondido');
+    await seguir();
     for (const v of ['rentabilidade', 'ociosos', 'consumidores']) await p.check(`input[name="motivacao"][value="${v}"]`);
     ok(await p.$eval('input[name="motivacao"][value="identidade"]', (x) => x.disabled), 'motivações: no máximo 3');
+    // Rascunho: recarregar a página não perde o que foi respondido.
+    await p.reload(); await p.waitForSelector('#f'); await p.waitForTimeout(300);
+    ok(!(await p.$eval('#retomou', (x) => x.hidden)) && /Etapa 8 de 8/.test(await p.textContent('#progresso')) && (await p.inputValue('[name="nome_espaco"]')) === 'Café Sim Teste', 'recarregou: continua de onde parou');
     await p.click('#enviar'); await p.waitForTimeout(200);
     ok(/privacidade/.test(await p.textContent('#erro')), 'sem aceitar a privacidade, não envia');
     await p.check('input[name="privacidade"]'); await p.click('#enviar'); await p.waitForSelector('#fim:not(.oculto)', { timeout: 5000 });
-    ok(/Obrigado pelo seu interesse/.test(await p.textContent('#fim')), 'enviado: mostra o agradecimento do Thales');
+    ok(/Obrigado pelo seu interesse/.test(await p.textContent('#fim')) && !(await p.evaluate(() => localStorage.getItem('tq-cand-rascunho'))), 'enviado: mostra o agradecimento do Thales e apaga o rascunho');
     const salvo = await p.evaluate(() => JSON.parse(localStorage.getItem('tq-demo-v1')).cand[0]);
     ok(salvo.faixa === 'A' && salvo.origem.utm_source === 'instagram' && salvo.origem.utm_campaign === 'sp', `nota e origem gravadas (${salvo.score} ${salvo.faixa}, ${salvo.origem.utm_source}/${salvo.origem.utm_campaign})`);
     // Portal: o Gui vê a candidata na fila, com WhatsApp pronto, e muda o status.
