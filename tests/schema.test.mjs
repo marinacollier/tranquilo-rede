@@ -205,7 +205,8 @@ await como(art, async () => {
   ok((await q(`select * from diario`)).rows.length === 0, 'artista não lê o diário');
 });
 ok((await q(`select user_id from diario where sessao = 'sessao-qa-2'`)).rows[0].user_id === art, 'o diário liga ao usuário do token, não ao enviado');
-await como(eq, async () => { ok((await q(`select * from diario`)).rows.length === 2, 'equipe lê o diário'); });
+// v40: o uso das outras contas é só da administração (a equipe lê o próprio uso e os relatos: tests/seguranca-v40.test.mjs).
+await como(eq, async () => { ok((await q(`select * from diario`)).rows.length === 0, 'equipe não lê o uso de outras contas (v40)'); });
 
 // ---------- v5: documentos e configuração interna ----------
 await como(eq, async () => {

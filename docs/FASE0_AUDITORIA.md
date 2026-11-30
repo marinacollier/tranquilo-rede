@@ -10,7 +10,7 @@ Trabalho desta fase na branch `fase0-partner-hub`.
 | Sem subagentes neste ambiente | Os 6 papéis foram executados em sequência por um único agente | Continuar no Claude Code, que tem subagentes |
 | Sem permissão de escrita no GitHub | Commits ficam locais; entregues em `.bundle` | Push pelo Claude Code ou pela Marina; o prompt proíbe colar token no chat |
 | `trnql.app` bloqueado na rede do sandbox | Contornado: o link aponta para artefatos do claude.ai, lidos diretamente | — |
-| Bancos Casas, Line-up e Artistas: 404 para a conta da Marina | Sem schema nem dados desses bancos | Thales compartilha os 3 bancos com a conta conectada (marinacollieramelo@gmail.com) |
+| Bancos Casas, Line-up e Artistas: 404 para a conta da Marina | Sem schema nem dados desses bancos | Thales compartilha os 3 bancos com a conta conectada (e-mail fora do repositório) |
 
 ## 1. RISCO CRÍTICO — repositório público com dados internos
 

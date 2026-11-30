@@ -3,12 +3,12 @@
 //   --supabase simula os privilégios padrão do Supabase (ALL em tabelas/funções do schema public para anon e
 //   authenticated, via ALTER DEFAULT PRIVILEGES), que o mock do teste original não tem.
 // Convenção da saída: "ESPERADO" = o comportamento correto; "OK" quando o observado bate, "FALHA" quando não bate.
-import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
-const require = createRequire('/home/user/tranquilo-rede/package.json');
-const { PGlite } = await import(require.resolve('@electric-sql/pglite'));
+import { fileURLToPath } from 'node:url';
+import { PGlite } from '@electric-sql/pglite';
 
-const SCHEMA = process.argv.find((a) => a.endsWith('.sql')) || '/home/user/tranquilo-rede/supabase/schema.sql';
+// Caminho relativo ao repositório (antes era absoluto: em outra cópia testava o schema errado).
+const SCHEMA = process.argv.find((a) => a.endsWith('.sql')) || fileURLToPath(new URL('../supabase/schema.sql', import.meta.url));
 const SUPA = process.argv.includes('--supabase');
 const db = new PGlite();
 const q = (s, p) => db.query(s, p);
@@ -319,3 +319,4 @@ await como(adm, async () => {
 
 const falhas = res.filter((r) => !r.ok);
 console.log(`\n${SUPA ? '[modo privilégios padrão do Supabase]' : '[modo mock do teste original]'} ${res.length} verificações, ${falhas.length} falha(s): ${falhas.map((f) => f.id).join(', ')}`);
+if (falhas.length) process.exitCode = 1;

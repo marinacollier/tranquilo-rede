@@ -3792,3 +3792,76 @@ begin
     new.atualizado_por := auth.uid(); new.atualizado_em := now(); end if;
   return new;
 end $$;
+
+-- =====================================================================
+-- v40: revisão de segurança de 30/11/2026 (pentest autorizado pela Marina). Idempotente. Testes: tests/seguranca-v40.test.mjs.
+-- 1. Diário de uso: a equipe lê o próprio uso ("Seu histórico") e os relatos ("Ajude a melhorar"); o uso dos colegas
+--    (base do Desempenho) é só da administração. Cópia dos registros do Supabase (e-mails e IPs): só a administração.
+-- 2. Modelos de contrato: a equipe lê; criar e mudar o texto é de Agenda, Operações, equipe sem área e adm (não Marketing),
+--    a mesma regra das telas.
+-- 3. "Seja parceira": o envio público grava só os campos do formulário, com tipo e tamanho do formulário (lista vira
+--    lista de textos curtos, texto tem limite) e a origem só com as chaves de campanha.
+-- =====================================================================
+drop policy if exists diario_ler on diario;
+create policy diario_ler on diario for select using (eh_adm() or (eh_equipe() and (user_id = auth.uid() or acao = 'relato')));
+drop policy if exists diario_servidor_ler on diario_servidor;
+create policy diario_servidor_ler on diario_servidor for select using (eh_adm());
+
+drop policy if exists modcontr_equipe on modelos_contrato;
+drop policy if exists modcontr_ler on modelos_contrato;
+create policy modcontr_ler on modelos_contrato for select using (eh_equipe());
+drop policy if exists modcontr_criar on modelos_contrato;
+create policy modcontr_criar on modelos_contrato for insert with check (eh_equipe() and (area_ok('agenda') or area_ok('operacoes')));
+drop policy if exists modcontr_editar on modelos_contrato;
+create policy modcontr_editar on modelos_contrato for update using (eh_equipe() and (area_ok('agenda') or area_ok('operacoes')))
+  with check (eh_equipe() and (area_ok('agenda') or area_ok('operacoes')));
+
+create or replace function enviar_candidatura(d jsonb, o jsonb default '{}') returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare wa text; r jsonb; novo uuid; k text; lim int; v jsonb; limpo jsonb := '{}'; orig jsonb := '{}';
+  -- campo: tamanho máximo (os mesmos maxlength de src/seja-parceira.html; as escolhas únicas guardam só o valor curto)
+  textos constant jsonb := '{"nome_espaco": 160, "cidade_uf": 120, "instagram": 200, "tipo_outro": 160, "nome": 120, "funcao": 120,
+    "whatsapp": 30, "capacidade": 10, "comunidade_tamanho": 300, "mensagem": 2000, "privacidade": 5, "tipo": 40, "modelo": 40,
+    "publico": 40, "responsavel": 40, "frequencia": 40, "antecedencia": 40, "implantacao": 40}';
+  listas constant text[] := array['recursos', 'equipe', 'dias_fortes', 'dias_interesse', 'comunidade', 'motivacao'];
+  chaves_origem constant text[] := array['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'ref', 'canal', 'cidade', 'referrer'];
+begin
+  if d is null or jsonb_typeof(d) <> 'object' or pg_column_size(d) > 20000 then raise exception 'Formulário inválido.'; end if;
+  for k, lim in select key, value::int from jsonb_each_text(textos) loop
+    v := d -> k;
+    if jsonb_typeof(v) in ('string', 'number') and btrim(v #>> '{}') <> '' then limpo := limpo || jsonb_build_object(k, left(btrim(v #>> '{}'), lim)); end if;
+  end loop;
+  foreach k in array listas loop
+    if d ? k then
+      v := d -> k;
+      limpo := limpo || jsonb_build_object(k, coalesce((select jsonb_agg(left(e.x #>> '{}', 40) order by e.i)
+        from jsonb_array_elements(case when jsonb_typeof(v) = 'array' then v else '[]'::jsonb end) with ordinality as e(x, i)
+        where jsonb_typeof(e.x) = 'string' and e.i <= 12), '[]'::jsonb));
+    end if;
+  end loop;
+  d := limpo;
+  wa := regexp_replace(coalesce(d ->> 'whatsapp', ''), '\D', '', 'g');
+  if coalesce(d ->> 'nome_espaco', '') = '' or coalesce(d ->> 'cidade_uf', '') = '' or coalesce(d ->> 'nome', '') = ''
+     or length(wa) < 10 or coalesce(d ->> 'tipo', '') = '' or coalesce(d ->> 'modelo', '') = '' then
+    raise exception 'Preencha nome do espaço, cidade, seu nome, WhatsApp com DDD, tipo de negócio e o modelo de parceria.';
+  end if;
+  if d ->> 'privacidade' is distinct from 'sim' then raise exception 'Para enviar, aceite o aviso de privacidade.'; end if;
+  if exists (select 1 from candidaturas_casas where regexp_replace(coalesce(dados ->> 'whatsapp', ''), '\D', '', 'g') = wa and criado_em > now() - interval '1 hour') then
+    raise exception 'Recebemos uma inscrição com este WhatsApp há pouco. Se quiser corrigir algo, fale com a gente.';
+  end if;
+  if (select count(*) from candidaturas_casas where criado_em > now() - interval '1 day') >= 300 then
+    raise exception 'Muitas inscrições hoje. Tente de novo amanhã.';
+  end if;
+  if o is not null and jsonb_typeof(o) = 'object' then
+    foreach k in array chaves_origem loop
+      if jsonb_typeof(o -> k) = 'string' and btrim(o ->> k) <> '' then orig := orig || jsonb_build_object(k, left(btrim(o ->> k), 80)); end if;
+    end loop;
+  end if;
+  r := pontuar_candidatura(d);
+  insert into candidaturas_casas (dados, origem, cidade, score, faixa, motivos, alertas)
+  values (d, orig, left(split_part(d ->> 'cidade_uf', '/', 1), 120), (r ->> 'score')::int, r ->> 'faixa', r -> 'motivos', r -> 'alertas')
+  returning id into novo;
+  return jsonb_build_object('ok', true, 'id', novo);
+end $$;
+revoke all on function enviar_candidatura(jsonb, jsonb) from public;
+grant execute on function enviar_candidatura(jsonb, jsonb) to anon, authenticated;

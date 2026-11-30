@@ -881,6 +881,31 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, tex
 details > summary { min-height: 40px; padding-top: 8px; padding-bottom: 8px; box-sizing: border-box; cursor: pointer; }
 input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; }
 [data-cal-mes] { min-width: 40px; min-height: 40px; }
+/* Auditoria de enquadramento (30/11/2026): só leitura e toque, sem mudar regra nem texto. */
+/* Linha do tempo (Inscrição → Pré-curadoria → ...) que rola de lado: sombra na borda mostra que há mais etapas. */
+.tempo{background:linear-gradient(to right,var(--surface) 30%,transparent) left/40px 100% no-repeat local,linear-gradient(to left,var(--surface) 30%,transparent) right/40px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,rgba(0,0,0,.45),transparent) left/14px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,rgba(0,0,0,.45),transparent) right/14px 100% no-repeat scroll,var(--surface)}
+/* Cartão de data do Acompanhamento: a seta não fica sozinha numa linha; o título ocupa o resto e os números descem. */
+details.md-data-card>summary .dp-sum-tit{flex:1 1 220px}
+/* Dentro de um aviso o título já quebra a linha; a quebra extra deixava um buraco entre "8 passos atrasados" e o texto. */
+.alert li>b+br{display:none}
+@media (max-width:640px){
+  /* "Ver:" do celular: em vez de um segmentado que quebra em pedaços com cantos tortos, botões soltos e altos. */
+  .subnav{gap:6px}
+  .subnav button,.subnav button:first-of-type,.subnav button:last-of-type{border-radius:999px;margin-left:0;min-height:42px}
+  /* "Como fazer" e "Onde fazer": área de toque de 40 px sem mudar o visual do link. */
+  .link-doc{padding-top:10px;padding-bottom:10px}
+  .passos li:has(> .link-doc)>.link-doc{margin-top:0;margin-bottom:0}
+  select,input[type="file"]{min-height:44px}
+  /* Números do Acompanhamento em duas colunas: o último cartão sozinho ocupa a linha toda, sem buraco ao lado. */
+  .md-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .md-kpis>:last-child:nth-child(odd){grid-column:1/-1}
+  /* Entrar e criar conta: os links não quebram no meio ("Esqueci a / senha") e são fáceis de tocar. */
+  .login .links a{display:inline-block;padding:10px 0;white-space:nowrap}
+  #nsdepois{min-height:44px;padding:10px 16px!important}
+  /* Pessoas: áreas e botões de acesso em uma linha só; antes cada conta virava um bloco de 220 px de altura. */
+  table[data-tbl="pess"] td:has(.fcheck){min-width:360px}
+  table[data-tbl="pess"] td:has([data-link-senha]){min-width:340px}
+}
 </style>
 </head>
 <body>

@@ -107,6 +107,9 @@ textarea{min-height:120px;resize:vertical}
 .ops.dias .op.largo{grid-column:1/-1;grid-template-columns:22px 1fr;text-align:left;padding:13px 14px;font-weight:400}
 .ops.dias .op.largo input{position:static;opacity:1;width:22px;height:22px}
 .ops.curtas{grid-template-columns:repeat(auto-fill,minmax(128px,1fr))}
+/* Celular estreito: "apresentações" não cabia em meia largura e vazava da caixa. Opções curtas um pouco mais compactas. */
+@media (max-width:420px){.ops.curtas .op{padding:13px 10px;gap:8px;font-size:14.5px}}
+@media (max-width:379px){.ops.curtas{grid-template-columns:minmax(0,1fr)}}
 .contador{font-size:13px;color:var(--ink-3);margin:8px 0 0}
 
 /* Campo que falta */
