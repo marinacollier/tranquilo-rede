@@ -19,7 +19,7 @@
 :root{
   color-scheme:dark;
   --bg:#000201;--surface:#0b0c0f;--raised:#121318;--hover:#181a20;--line:#1d1f25;--line-2:#2c2f37;
-  --ink:#e2edff;--ink-2:#c3cddd;--ink-3:#8d96a6;--ink-4:#858e9e;
+  --ink:#f4f5f7;--ink-2:#e2e5ea;--ink-3:#c3c8d1;--ink-4:#aeb4bf;
   --city:#7c8ff3;--city-ink:#000201;
   --violet:var(--city);--violet-soft:color-mix(in srgb,var(--city) 16%,transparent);--sun:#f9b436;--sun-soft:rgba(249,180,54,.13);
   --pink:#fcdbe5;--pink-soft:rgba(252,219,229,.11);--green:#c4d9ba;--green-soft:rgba(196,217,186,.12);
@@ -116,7 +116,7 @@ body.logado main{padding-top:36px}
 main{padding:24px 0 72px;min-height:60vh}
 h1,h2,h3{text-wrap:balance}
 h1{font-family:var(--serif);font-weight:400;font-size:clamp(32px,4.6vw,50px);letter-spacing:-.02em;line-height:1.04;margin:10px 0 10px}
-h1 em,h2 em{font-style:italic;color:var(--violet)}
+h1 em,h2 em{font-style:normal;color:inherit}
 h2{font-family:var(--serif);font-weight:400;font-size:clamp(24px,2.8vw,30px);letter-spacing:-.01em;line-height:1.15;margin:44px 0 6px}
 h2 .muted{font-family:var(--sans);font-size:15px;letter-spacing:0}
 h3{font-size:16px;font-weight:700;margin:20px 0 8px;letter-spacing:-.005em}
@@ -906,6 +906,13 @@ details.md-data-card>summary .dp-sum-tit{flex:1 1 220px}
   table[data-tbl="pess"] td:has(.fcheck){min-width:360px}
   table[data-tbl="pess"] td:has([data-link-senha]){min-width:340px}
 }
+
+/* Leitura (pedido do Thales, 30/11/2026): texto em branco neutro (não azulado), cinzas mais claros, letra base maior,
+   azul só no que é clicável. Melhor para quem tem miopia ou astigmatismo. */
+body{font-size:16px}
+.sub{color:var(--ink-2)}
+.muted{color:var(--ink-3)}
+input::placeholder,textarea::placeholder{color:#8a909b}
 </style>
 </head>
 <body>

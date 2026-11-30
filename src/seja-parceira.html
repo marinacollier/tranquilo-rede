@@ -14,14 +14,14 @@
 /* Mesma identidade do portal da Rede (src/index.html): fundo quase preto, azul "cidade", âmbar "sol", Playfair + Lexend. */
 :root{color-scheme:dark;
   --bg:#000201;--surface:#0b0c0f;--raised:#121318;--hover:#181a20;--line:#1d1f25;--line-2:#2c2f37;
-  --ink:#e2edff;--ink-2:#c3cddd;--ink-3:#8d96a6;
+  --ink:#f4f5f7;--ink-2:#e2e5ea;--ink-3:#c3c8d1;
   --city:#7c8ff3;--city-soft:rgba(124,143,243,.14);--sun:#f9b436;--sun-soft:rgba(249,180,54,.12);--erro:#ff8a7a;--erro-soft:rgba(255,138,122,.1);
   --serif:"Playfair Display",Georgia,"Times New Roman",serif;--sans:"Lexend Deca",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --r:16px}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-bottom:110px}
 @media (min-width:960px){html{scroll-padding-bottom:0}}
-body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.55 var(--sans)}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.6 var(--sans)}
 [hidden],.oculto{display:none!important}
 a{color:var(--city)}
 :focus-visible{outline:2px solid var(--city);outline-offset:3px}
@@ -41,10 +41,10 @@ a{color:var(--city)}
 @media (min-width:960px){.intro{position:sticky;top:0;padding:48px 0 40px;max-height:100vh;overflow:auto;scrollbar-width:none}}
 .chamada{display:inline-block;color:var(--sun);background:var(--sun-soft);font-weight:600;font-size:14px;border-radius:999px;padding:6px 14px;margin:0 0 18px}
 h1{font-family:var(--serif);font-weight:900;font-size:clamp(36px,6.4vw,56px);line-height:1.04;letter-spacing:-.015em;margin:0 0 16px;text-wrap:balance;color:#fff}
-h1 em{font-style:italic;color:var(--city)}
+h1 em{font-style:normal;color:inherit}
 .sub{font-size:clamp(17px,2.2vw,19px);line-height:1.5;color:var(--ink);margin:0 0 22px;max-width:34em;text-wrap:pretty}
 .etapas-resumo{list-style:none;margin:0 0 22px;padding:0;display:grid;gap:12px;counter-reset:e}
-.etapas-resumo li{display:grid;grid-template-columns:28px 1fr;gap:12px;align-items:start;color:var(--ink-2);font-size:15px;counter-increment:e}
+.etapas-resumo li{display:grid;grid-template-columns:28px 1fr;gap:12px;align-items:start;color:var(--ink-2);font-size:16px;counter-increment:e}
 .etapas-resumo li::before{content:counter(e);display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--raised);border:1px solid var(--line-2);color:var(--city);font-weight:600;font-size:13px}
 .etapas-resumo b{color:var(--ink);font-weight:600}
 details.sobre{border-top:1px solid var(--line);padding-top:14px}
@@ -52,7 +52,7 @@ details.sobre summary{cursor:pointer;list-style:none;color:var(--ink-2);font-wei
 details.sobre summary::-webkit-details-marker{display:none}
 details.sobre summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--ink-3);border-bottom:2px solid var(--ink-3);transform:rotate(45deg);margin-top:-4px;transition:transform .2s}
 details.sobre[open] summary::after{transform:rotate(-135deg);margin-top:4px}
-.sobre p{color:var(--ink-3);font-size:15px;line-height:1.65;margin:12px 0 0;max-width:36em}
+.sobre p{color:var(--ink-2);font-size:16px;line-height:1.65;margin:12px 0 0;max-width:36em}
 .oferta{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px;padding:0;list-style:none}
 .oferta li{font-size:13px;color:var(--ink-2);background:var(--surface);border:1px solid var(--line-2);border-radius:999px;padding:5px 12px}
 .anos{display:flex;align-items:baseline;gap:10px;margin:16px 0 0;color:var(--ink-3);font-size:14px}
@@ -71,17 +71,17 @@ details.sobre[open] summary::after{transform:rotate(-135deg);margin-top:4px}
 @media (prefers-reduced-motion:reduce){.passo{animation:none}.barra i{transition:none}html{scroll-behavior:auto}}
 .passo h2{font-family:var(--serif);font-weight:700;font-size:clamp(24px,3.4vw,30px);line-height:1.15;margin:0 0 6px;color:#fff;text-wrap:balance}
 .passo h2:focus{outline:none}
-.passo .diz{color:var(--ink-3);font-size:15px;margin:0 0 6px;max-width:40em}
+.passo .diz{color:var(--ink-2);font-size:16px;margin:0 0 6px;max-width:40em}
 .contexto{background:var(--raised);border:1px solid var(--line-2);border-left:3px solid var(--city);border-radius:12px;padding:14px 16px;margin:16px 0 4px;color:var(--ink-2);font-size:15px;line-height:1.6}
 .contexto.sol{border-left-color:var(--sun)}
 
 .q{margin:22px 0 0;scroll-margin-top:20px}
-.q>.rot{display:block;font-weight:500;font-size:16px;color:var(--ink);margin:0 0 4px;line-height:1.4}
+.q>.rot{display:block;font-weight:600;font-size:17px;color:#fff;margin:0 0 6px;line-height:1.4}
 .q>.rot small{font-weight:400;color:var(--ink-3);font-size:14px}
-.ajuda{color:var(--ink-3);font-size:14px;margin:0 0 10px;line-height:1.5}
+.ajuda{color:var(--ink-3);font-size:15px;margin:0 0 10px;line-height:1.5}
 .q>.rot+.ops,.q>.rot+input,.q>.rot+textarea{margin-top:10px}
 input[type=text],input[type=tel],input[type=number],textarea{width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line-2);border-radius:12px;padding:13px 14px;transition:border-color .15s,box-shadow .15s}
-input::placeholder,textarea::placeholder{color:#5d6574}
+input::placeholder,textarea::placeholder{color:#8a909b}
 input:focus,textarea:focus{outline:none;border-color:var(--city);box-shadow:0 0 0 3px var(--city-soft)}
 input[type=number]{max-width:200px}
 textarea{min-height:120px;resize:vertical}
@@ -90,7 +90,7 @@ textarea{min-height:120px;resize:vertical}
 
 /* Opções: cartões grandes, fáceis de tocar */
 .ops{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
-.op{display:grid;grid-template-columns:22px 1fr;gap:12px;align-items:start;padding:13px 14px;border:1px solid var(--line-2);border-radius:12px;background:var(--bg);cursor:pointer;color:var(--ink-2);font-size:15px;line-height:1.45;transition:border-color .15s,background .15s}
+.op{display:grid;grid-template-columns:22px 1fr;gap:12px;align-items:start;padding:13px 14px;border:1px solid var(--line-2);border-radius:12px;background:var(--bg);cursor:pointer;color:var(--ink);font-size:16px;line-height:1.45;transition:border-color .15s,background .15s}
 .op:hover{border-color:#3c404b}
 .op input{appearance:none;-webkit-appearance:none;margin:1px 0 0;width:22px;height:22px;border:2px solid #4a4f5c;border-radius:50%;display:grid;place-items:center;background:transparent;cursor:pointer;transition:border-color .15s,background .15s}
 .op input[type=checkbox]{border-radius:6px}
@@ -132,7 +132,7 @@ button:active{transform:scale(.98)}
 .sec:hover{background:var(--hover)}
 .erro{color:var(--erro);background:var(--erro-soft);border-radius:10px;font-size:14px;font-weight:500;padding:10px 14px;margin:14px 22px 0}
 .erro:empty{display:none}
-.privacidade{font-size:14px;color:var(--ink-3);line-height:1.6;margin:0 0 12px}
+.privacidade{font-size:15px;color:var(--ink-2);line-height:1.6;margin:0 0 12px}
 .retomou{font-size:13px;color:var(--ink-3);margin:12px 22px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .retomou button{background:none;color:var(--city);padding:0;font-size:13px;font-weight:500;text-decoration:underline}
 
@@ -345,6 +345,13 @@ button:active{transform:scale(.98)}
     guardar({ d: ler(), passo: atual });
   };
 
+  // Some o aviso de "falta" assim que a pessoa responde (também enquanto digita: se sumisse só ao sair do campo, o botão
+  // Continuar mudaria de lugar no meio do toque e o toque se perderia).
+  const limparRespondidas = (d = ler()) => {
+    for (const q of f.querySelectorAll(".q.falta")) { const el = q.querySelector("[name]"); const v = d[el?.name];
+      if (v && (!Array.isArray(v) || v.length) && !(el.name === "whatsapp" && String(v).replace(/\D/g, "").length < 10)) { q.classList.remove("falta"); q.querySelector(".msg-falta")?.remove(); } }
+    if (!f.querySelector(".q.falta")) $("erro").textContent = "";
+  };
   const atualizar = () => { const d = ler();
     $("tipoOutro").classList.toggle("oculto", d.tipo !== "outro");
     $("resto").classList.toggle("oculto", d.modelo === "nao");
@@ -357,15 +364,12 @@ button:active{transform:scale(.98)}
       const xs = [...f.querySelectorAll(`input[name="${campo}"]`)], marcouNenhum = xs.find((x) => x.value === nenhum)?.checked;
       xs.forEach((x) => { if (x.value !== nenhum) { if (marcouNenhum) x.checked = false; x.disabled = !!marcouNenhum; } });
     }
-    // Some o aviso de "falta" assim que a pessoa responde.
-    for (const q of f.querySelectorAll(".q.falta")) { const el = q.querySelector("[name]"); const v = d[el?.name];
-      if (v && (!Array.isArray(v) || v.length) && !(el.name === "whatsapp" && String(v).replace(/\D/g, "").length < 10)) { q.classList.remove("falta"); q.querySelector(".msg-falta")?.remove(); } }
-    if (!f.querySelector(".q.falta")) $("erro").textContent = "";
+    limparRespondidas(d);
     // Etapas visíveis mudam com "não é o modelo": atualiza a contagem sem sair da etapa.
     mostrar(ativos().indexOf(passos.find((p) => !p.hidden)), false);
   };
   f.addEventListener("change", atualizar);
-  f.addEventListener("input", (e) => { if (e.target.matches("input[type=text],input[type=tel],input[type=number],textarea")) { clearTimeout(f._t); f._t = setTimeout(() => guardar({ d: ler(), passo: atual }), 400); } });
+  f.addEventListener("input", (e) => { if (e.target.matches("input[type=text],input[type=tel],input[type=number],textarea")) { limparRespondidas(); clearTimeout(f._t); f._t = setTimeout(() => guardar({ d: ler(), passo: atual }), 400); } });
   // Enter num campo de texto avança em vez de enviar.
   f.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("input[type=text],input[type=tel],input[type=number]")) { e.preventDefault(); if (!$("avancar").hidden) $("avancar").click(); } });
 
