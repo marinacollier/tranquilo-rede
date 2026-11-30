@@ -7,7 +7,9 @@ const ler = async (a) => (await readFile(new URL(`../data/${a}`, import.meta.url
 const k = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\(teste\)/g, '').replace(/\s+/g, ' ').trim();
 const ref = JSON.parse(await readFile(new URL('../data/referencias.json', import.meta.url), 'utf8'));
 const TIPOS = Object.fromEntries(Object.entries(ref).flatMap(([, v]) => (v && typeof v === 'object' ? Object.entries(v) : [])).filter(([id, n]) => /^[0-9a-f]{32}$/.test(id) && typeof n === 'string'));
-const casasL = await ler('casas.psv'), artL = await ler('artistas.psv'), evL = await ler('eventos.psv'), luL = await ler('lineup.psv');
+// Produção é só real (30/11/2026): casas, artistas e eventos de teste do Notion ficam de fora.
+const EH_TESTE = /\bTESTE\b|\(teste\)|teste-e2e/i, semTeste = (ls) => ls.filter((l) => !EH_TESTE.test(l[1] || ''));
+const casasL = semTeste(await ler('casas.psv')), artL = semTeste(await ler('artistas.psv')), evL = semTeste(await ler('eventos.psv')), luL = await ler('lineup.psv');
 // Pré-ficha da casa (18/11/2026): capacidade em pé e sentado, menores, site e rider também vão (campos públicos do espaço).
 const casas = new Map(casasL.map(([id, nome, cidade, uf, cap_pe, cap_sentado, , , menores, avaliacao, instagram, site, rider]) => [id, { id, nome, cidade: cidade.split('/')[0], uf, cap: +cap_sentado || +cap_pe || null,
   cap_pe: +cap_pe || null, cap_sentado: +cap_sentado || null, menores: /^(Permite|Não permite)/.test(menores || '') ? menores : '', site: site || '', rider: rider || '', avaliacao, instagram, dias: [0, 0, 0, 0, 0, 0, 0], noites: 0, ultima: '' }]));

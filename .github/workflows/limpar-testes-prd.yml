@@ -1,0 +1,27 @@
+name: Limpar testes da produção
+
+# Só roda à mão. ver: mostra o que é teste na produção. apagar: apaga tudo numa transação só.
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: ver ou apagar
+        type: choice
+        options: [ver, apagar]
+        default: ver
+
+permissions:
+  contents: read
+
+jobs:
+  limpar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/limpar-testes-prd.mjs
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          MODO: ${{ inputs.modo }}

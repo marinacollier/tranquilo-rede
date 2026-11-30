@@ -1770,6 +1770,8 @@ function render() {
 // Dados de teste em destaque (pedido da Marina, 17/11/2026): o time testa sem confundir com casas e artistas reais.
 const EH_TESTE = /\bTESTE\b|\(teste\)|teste-e2e/i;
 function marcarTestes() {
+  // Produção é só real (pedido da Marina, 30/11/2026): nada de aviso de "Modo teste" nem etiqueta TESTE em produção.
+  if (window.TQ_CONFIG?.ambiente === "prd") return;
   const app = $("#app"); if (!app) return;
   app.querySelectorAll("tr, li, .card, option, .camp-dia, .row").forEach((el) => {
     if (el.matches(".card") && el.querySelector("tr, .card, li")) return;   // não pinta o cartão que só agrupa uma lista

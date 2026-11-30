@@ -47,6 +47,10 @@ if (token) {
 }
 metodo ||= await readFile(path.join(RAIZ, 'data/metodo.md'), 'utf8');
 
+// Produção é só real (pedido da Marina, 30/11/2026): registros de teste do Notion ("(teste)", "TESTE", "teste-e2e")
+// não entram em nenhum pacote. Nada é apagado no Notion; o portal só não os mostra.
+const EH_TESTE = /\bTESTE\b|\(teste\)|teste-e2e/i;
+brutos = brutos.filter((e) => !EH_TESTE.test(e.nome || ''));
 const eventos = normalizar(brutos, titulos, hoje, await lineupDoRetrato());
 if (eventos.length < MINIMO_EVENTOS) {
   console.error(`Só ${eventos.length} eventos lidos (mínimo ${MINIMO_EVENTOS}). Publicação abortada para não pôr dados quebrados no ar.`);
@@ -61,6 +65,7 @@ if (token) {
   catch (e) { casasB = artistasB = null; console.error(`Bases Casas/Artistas: a API respondeu ${e.status || 'com erro'}; usando o retrato de data/.`); }
 }
 casasB ||= await casasDoRetrato(); artistasB ||= await artistasDoRetrato();
+casasB = casasB.filter((c) => !EH_TESTE.test(c.n || '')); artistasB = artistasB.filter((a) => !EH_TESTE.test(a.n || ''));
 const apelidos = JSON.parse(await readFile(path.join(RAIZ, 'data/referencias.json'), 'utf8')).artistas || {};
 const bases = montarBases(casasB, artistasB, eventos, apelidos);
 

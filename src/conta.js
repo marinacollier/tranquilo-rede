@@ -2897,6 +2897,7 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
       return `<div class="tag">Campanhas</div><h1>Campanhas das casas</h1><p class="sub"><b>O que é seu aqui:</b> acompanhar se cada casa está fazendo os dias da campanha, cobrar a casa quando um dia atrasar e ajustar o dia quando o plano mudar.</p>
       <p class="muted" style="font-size:13px">A casa vê exatamente estes dias e marca "Feito" do lado dela. Toque numa casa para abrir os dias; atrasado = dia que já passou sem "Feito".</p>
       ${lista.length ? `<div class="camp-lista">${lista.map((c) => cartaoCampanha(c, H, feitos, "equipe")).join("")}</div>` : vazio("Nenhuma campanha carregada", "Carregue a campanha de uma casa logo abaixo, com a página ou o arquivo de dados do Bruno.", "", "campanhas")}
+      ${linksSejaParceira()}
       ${formCampanha(H)}
       ${coberturaCasas(H)}`;
     },
@@ -4363,6 +4364,12 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
   const ORDEM_STATUS = { nova: 0, conversa: 1, qualificada: 2, fechada: 3, descartada: 4 };
   const NOME_STATUS = { nova: "Nova", conversa: "Em conversa", qualificada: "Qualificada", fechada: "Parceria fechada", descartada: "Descartada" };
   function carregarCand() { if (S.cand !== undefined) return; S.cand = null; api.candidaturas().then((r) => { S.cand = r || []; render(); }).catch((e) => { S.cand = { erro: traduz(e.message || "") }; render(); }); }
+  // Links da campanha "Seja uma casa parceira" por canal (Candidatas, para o Gui, e Campanhas, para o Bruno divulgar).
+  const CANAIS_SEJA = [["Instagram São Paulo", "instagram", "social", "sp"], ["Instagram Belo Horizonte", "instagram", "social", "bh"], ["Instagram de outras cidades", "instagram", "social", "regionais"], ["Grupos de WhatsApp", "whatsapp", "comunidade", "grupos"], ["Campanha paga (troque a cidade)", "meta", "pago", "cidade"], ["Indicação do público", "indicacao", "boca-a-boca", "indique"]];
+  function linksSejaParceira(aberto) {
+    const link = new URL("seja-parceira.html", location.href.replace(/#.*$/, "")).href;
+    return dobra("cand-links", "Links para divulgar: Seja uma casa parceira", "um link por canal, para saber de onde veio cada inscrição", `<p class="muted" style="font-size:13px">Página pública: <a href="${esc(link)}" target="_blank" rel="noopener">${esc(link)}</a></p><ul class="passos md-lista">${CANAIS_SEJA.map(([n, src, med, camp]) => { const l = `${link}?utm_source=${src}&utm_medium=${med}&utm_campaign=${camp}`; return `<li><b>${esc(n)}</b><br><span style="font-size:13px;word-break:break-all">${esc(l)}</span></li>`; }).join("")}</ul>`, aberto);
+  }
   function telaCandidatas() {
     const p = S.conta?.perfil; if (!(p?.tipo === "adm" || temArea("operacoes"))) return `<div class="alert"><b>Esta tela é de Operações.</b></div>`;
     carregarCand(); if (S.cand === null) return carregando("as candidatas");
@@ -4394,13 +4401,12 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
     for (const x of lista) { const o = x.origem?.utm_source || (x.origem?.ref ? "indicação" : "direto"); porOrigem[o] = (porOrigem[o] || 0) + 1; porCidade[x.cidade || "?"] = (porCidade[x.cidade || "?"] || 0) + 1;
       const fr = R("frequencia", x.dados?.frequencia) || "não respondeu"; porFreq[fr] = (porFreq[fr] || 0) + 1; const t = R("tipo", x.dados?.tipo) || "?"; porTipo[t] = (porTipo[t] || 0) + 1; }
     const top = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k2, v]) => `${esc(k2)} (${v})`).join(" · ") || "–";
-    const canais = [["Instagram São Paulo", "instagram", "social", "sp"], ["Instagram Belo Horizonte", "instagram", "social", "bh"], ["Instagram de outras cidades", "instagram", "social", "regionais"], ["Grupos de WhatsApp", "whatsapp", "comunidade", "grupos"], ["Campanha paga (troque a cidade)", "meta", "pago", "cidade"], ["Indicação do público", "indicacao", "boca-a-boca", "indique"]];
     const num = (v, rot) => `<div class="dsp-num"><b>${v}</b><span>${rot}</span></div>`;
     return `<div class="tag">Operações · prospecção passiva</div><h1>Candidatas: Seja uma casa parceira</h1>
       <p class="sub">Casas que se inscreveram sozinhas pela página pública, já com um parecer: muito potencial, precisa de qualificação ou fora do perfil. A fila mostra as duas primeiras; as fora do perfil ficam guardadas para conhecer o mercado, sem pesar no dia a dia.</p>
       <div class="dsp-grid">${num(lista.length, "formulários recebidos")}${num(conta((x) => x.faixa === "A"), "muito potencial")}${num(conta((x) => x.faixa === "B"), "precisam de qualificação")}${num(conta((x) => x.faixa === "C"), "fora do perfil")}${num(conta((x) => x.status === "conversa"), "em conversa")}${num(conta((x) => x.status === "fechada"), "parcerias fechadas")}</div>
       ${dobra("cand-intel", "Inteligência de mercado", "origem, cidades, tipos de negócio e frequência desejada", `<ul class="passos md-lista"><li><b>Origem:</b> ${top(porOrigem)}</li><li><b>Cidades:</b> ${top(porCidade)}</li><li><b>Tipos de negócio:</b> ${top(porTipo)}</li><li><b>Frequência desejada:</b> ${top(porFreq)}</li></ul>`)}
-      ${dobra("cand-links", "Links para divulgar", "um link por canal, para saber de onde veio cada inscrição", `<p class="muted" style="font-size:13px">Página pública: <a href="${esc(link)}" target="_blank" rel="noopener">${esc(link)}</a></p><ul class="passos md-lista">${canais.map(([n, src, med, camp]) => { const l = `${link}?utm_source=${src}&utm_medium=${med}&utm_campaign=${camp}`; return `<li><b>${esc(n)}</b><br><span style="font-size:13px;word-break:break-all">${esc(l)}</span></li>`; }).join("")}</ul>`)}
+      ${linksSejaParceira()}
       <h2>Fila · ${ab.length}</h2>${ab.length ? `<div class="list">${ab.map(card).join("")}</div>` : vazio("Nenhuma candidata na fila ainda", "Quando a página for divulgada, as inscrições aparecem aqui já com o parecer.")}
       ${c.length ? dobra("cand-c", `Fora do perfil e descartadas (${c.length})`, "guardadas para conhecer o mercado", `<div class="list">${c.map(card).join("")}</div>`) : ""}`;
   }
