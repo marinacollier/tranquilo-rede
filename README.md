@@ -1,7 +1,7 @@
 # Rede Tranquilo
 
 Painel da rede Tranquilo, gerado a partir do Notion e publicado no GitHub Pages:
-**https://marinacollier.github.io/tranquilo-rede/**
+**https://rede.tranquilomusica.com.br/** (produção) · **https://rede.tranquilomusica.com.br/homolog/** (homolog, banco de teste)
 
 ## Perfis de acesso
 
@@ -44,7 +44,7 @@ Sem configuração, o site roda em **modo demonstração**: as contas ficam só 
 Para ligar de verdade (uma vez):
 1. Crie um projeto grátis em supabase.com.
 2. No SQL Editor, rode `supabase/schema.sql` inteiro e depois o SQL privado com os e-mails de administração e os códigos internos (não fica no repositório).
-3. Em Authentication → URL Configuration, coloque `https://marinacollier.github.io/tranquilo-rede/` em Site URL e em Redirect URLs.
+3. Em Authentication → URL Configuration, coloque `https://rede.tranquilomusica.com.br/` (produção) ou `…/homolog/` (homolog) em Site URL e em Redirect URLs.
 4. Em Project Settings → API, copie a Project URL e a anon public key para `src/config.js` e faça push.
 
 ### Convites, primeiro acesso e "me avise"

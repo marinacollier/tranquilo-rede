@@ -85,7 +85,7 @@ try {
   const a = await r.json();
   const lista = String(a.uri_allow_list || '').split(',').map((s) => s.trim()).filter(Boolean);
   const cobre = (u) => lista.some((x) => x === u || (x.endsWith('**') && u.startsWith(x.slice(0, -2))) || (x.endsWith('*') && u.startsWith(x.slice(0, -1))));
-  console.log(`info  login: site_url=${a.site_url} · redirecionamentos permitidos=${lista.length} · github.io coberto=${cobre('https://marinacollier.github.io/tranquilo-rede/')} · tranquilomusica.com.br/rede coberto=${cobre('https://tranquilomusica.com.br/rede/')}`);
+  console.log(`info  login: site_url=${a.site_url} · redirecionamentos permitidos=${lista.length} · github.io coberto=${cobre('https://tranquilomusica.github.io/tranquilo-rede/')} · tranquilomusica.com.br/rede coberto=${cobre('https://tranquilomusica.com.br/rede/')}`);
   console.log(`info  e-mail: smtp próprio=${!!a.smtp_host} (${a.smtp_host || 'padrão do Supabase'}:${a.smtp_port || ''}) · limite/hora=${a.rate_limit_email_sent} · confirmação obrigatória=${!a.mailer_autoconfirm} · intervalo mínimo entre e-mails=${a.smtp_max_frequency}s`);
 } catch (e) { console.log(`info  configuração do login indisponível: ${limpo(e.message)}`); }
 

@@ -13,7 +13,7 @@
 // Segredos do e-mail (Edge Functions → Secrets), um dos dois:
 //     RESEND_API_KEY + EMAIL_REMETENTE ("Rede Tranquilo <avisos@seudominio>")
 //     SMTP_HOST, SMTP_PORT (465), SMTP_USER, SMTP_PASS, EMAIL_REMETENTE (ex.: o mesmo gmail do SMTP do Auth)
-//   SITE_URL          opcional (padrão: https://marinacollier.github.io/tranquilo-rede/)
+//   SITE_URL          opcional (padrão: https://rede.tranquilomusica.com.br/)
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
 import { alvosDaData, chave, montarAgenda } from "./agenda.js";
 
@@ -65,7 +65,7 @@ Deno.serve(async (req) => {
   const conf = Object.fromEntries((cfg || []).map((c) => [c.nome, c.valor]));
   if (!conf.lembretes_chave || req.headers.get("x-chave") !== conf.lembretes_chave) return new Response("não autorizado", { status: 401 });
   const ativo = conf.lembretes_ativos === "sim";
-  const site = Deno.env.get("SITE_URL") || "https://marinacollier.github.io/tranquilo-rede/";
+  const site = Deno.env.get("SITE_URL") || "https://rede.tranquilomusica.com.br/";
 
   const pub = await (await fetch(site + "public.json", { cache: "no-store" })).json();
   const hoje = diaSP(), em3 = somar(hoje, 3);

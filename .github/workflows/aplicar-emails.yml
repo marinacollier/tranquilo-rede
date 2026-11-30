@@ -20,4 +20,5 @@ jobs:
       - run: node scripts/aplicar-emails.mjs
         env:
           ALVO: ${{ inputs.alvo }}
+          SITE_DOMINIO: ${{ vars.SITE_DOMINIO }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}

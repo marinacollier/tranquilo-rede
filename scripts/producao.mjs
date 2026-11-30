@@ -26,7 +26,7 @@ console.log('OK    projeto pronto');
 // Configuração de login e e-mail: a mesma do de teste (SMTP incluído quando a API devolve), com o endereço de produção.
 const a = await api(`/projects/${refTeste}/config/auth`);
 const copia = Object.fromEntries(Object.entries(a).filter(([k, v]) => v != null && !/^(id|created_at|updated_at)$/.test(k) && !/password|secret|_pass$|hook_.*_secrets/.test(k) && !(typeof v === 'string' && /^\*+$/.test(v))));
-copia.site_url = 'https://marinacollier.github.io/tranquilo-rede/prd/';
+copia.site_url = 'https://tranquilomusica.github.io/tranquilo-rede/';
 await api(`/projects/${ref}/config/auth`, { method: 'PATCH', body: JSON.stringify(copia) }).then(() => console.log(`OK    login e e-mail copiados do de teste (${Object.keys(copia).length} itens)`)).catch((e) => console.log(`AVISO configuração de login não copiada inteira: ${e.message.slice(0, 200)}`));
 console.log(a.smtp_host ? `INFO  SMTP do de teste: ${a.smtp_host} (a senha do SMTP não sai pela API: confira em Authentication > SMTP do projeto ${NOME})` : 'INFO  o de teste usa o e-mail padrão do Supabase');
 const chaves = await api(`/projects/${ref}/api-keys`);

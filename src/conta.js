@@ -3219,7 +3219,7 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
   async function pedirCienciaCampanha(d) {
     const slug = ("campanha-" + d.slug).slice(0, 80), m = S.hub?.materiais?.find((x) => x.slug === slug);
     const versao = new Date().toISOString().slice(0, 16).replace("T", " ");
-    const site = /^https:/.test(location.origin) ? location.origin + location.pathname + "#/campanha" : "https://marinacollier.github.io/tranquilo-rede/#/campanha";
+    const site = /^https:/.test(location.origin) ? location.origin + location.pathname + "#/campanha" : "https://rede.tranquilomusica.com.br/#/campanha";
     if (m) await api.publicarVersao({ material_id: m.id, versao, resumo: "Campanha atualizada", exige_ciencia: true });
     else await api.novoMaterial({ slug, titulo: d.titulo.length >= 3 ? d.titulo.slice(0, 160) : `Campanha ${d.casa}`.slice(0, 160), tipo_material: "checklist", publico: ["casa"], fonte_url: d.fonte_url || site, casa_ref: d.casa, fonte_tipo: "site_bruno" }, { versao, resumo: "Campanha carregada", exige_ciencia: true });
   }
@@ -3261,7 +3261,7 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
       ${topo}<div class="list">${r.its.map((i) => diaCampanha(i, feitos, modo, c)).join("")}</div></details>`;
   }
   // Link do portal onde a casa vê a campanha (o mesmo do pedido de ciência).
-  const linkCampanhaCasa = () => (/^https:/.test(location.origin) ? location.origin + location.pathname : "https://marinacollier.github.io/tranquilo-rede/") + "#/campanha";
+  const linkCampanhaCasa = () => (/^https:/.test(location.origin) ? location.origin + location.pathname : "https://rede.tranquilomusica.com.br/") + "#/campanha";
   // WhatsApp da casa: Ficha (ou conta) da casa e, se não tiver, o convite. Mesmo nome normalizado da campanha.
   function waDaCasa(ref) {
     const k = TQCampanha.chaveCasa(ref), E = S.eq || {}, bate = (n) => !!n && TQCampanha.chaveCasa(n) === k;

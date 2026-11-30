@@ -4,18 +4,20 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 node scripts/build.mjs
-# Domínio próprio (pedido da Marina, 21/11/2026): com SITE_DOMINIO (variável do repositório, ex. rede.tranquilomusica.com.br),
-# o GitHub Pages serve o portal nesse endereço. Só ligar depois que o DNS (CNAME → marinacollier.github.io) estiver no ar:
-# com o domínio ligado, o endereço github.io passa a redirecionar para ele.
-if [ -n "${SITE_DOMINIO:-}" ]; then echo "$SITE_DOMINIO" > dist/CNAME; fi
-# Produção (pedido da Marina, 18/11/2026): o mesmo site em /prd, apontando para o banco de produção (só contas reais).
-if [ -f src/config.prd.js ]; then mkdir -p dist/prd && (cd dist && find . -maxdepth 1 -mindepth 1 ! -name prd -exec cp -r {} prd/ \;) && cp src/config.prd.js dist/prd/config.js; fi
-# Com o domínio próprio (pedido da Marina, 21/11/2026), o endereço principal abre a PRODUÇÃO (só contas e dados reais)
-# e o site de teste passa para /teste. /prd continua funcionando para os links antigos.
-if [ -n "${SITE_DOMINIO:-}" ] && [ -f src/config.prd.js ]; then
-  mkdir -p dist/teste && (cd dist && find . -maxdepth 1 -mindepth 1 ! -name prd ! -name teste ! -name CNAME -exec cp -r {} teste/ \;)
+# Endereços (pedido da Marina, 30/11/2026): a PRODUÇÃO fica na raiz, sem nada no caminho; o homolog (banco de teste) fica
+# em /homolog, com a faixa "HOMOLOG" na tela, para ninguém confundir. /prd só redireciona para a raiz (links antigos).
+if [ -f src/config.prd.js ]; then
+  mkdir -p dist/homolog && (cd dist && find . -maxdepth 1 -mindepth 1 ! -name homolog -exec cp -r {} homolog/ \;)
   cp src/config.prd.js dist/config.js
+  mkdir -p dist/prd
+  for pag in index.html seja-parceira.html; do
+    alvo=$([ "$pag" = index.html ] && echo "" || echo "$pag")
+    printf '<!doctype html><meta charset="utf-8"><title>Rede Tranquilo</title><meta name="robots" content="noindex"><script>location.replace("../%s"+location.search+location.hash)</script><a href="../%s">Abrir a Rede Tranquilo</a>\n' "$alvo" "$alvo" > "dist/prd/$pag"
+  done
 fi
+# Domínio próprio: com SITE_DOMINIO (variável do repositório, ex. rede.tranquilomusica.com.br), o GitHub Pages serve
+# o portal nesse endereço (DNS: CNAME rede → tranquilomusica.github.io). Sem esta linha, cada publicação desliga o domínio.
+if [ -n "${SITE_DOMINIO:-}" ]; then echo "$SITE_DOMINIO" > dist/CNAME; fi
 REMOTO=$(git remote get-url origin)
 TMP=$(mktemp -d)
 cp -r dist/. "$TMP"

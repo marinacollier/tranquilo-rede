@@ -45,7 +45,7 @@ jobs:
       - name: Testar
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          BASE: ${{ inputs.alvo == 'site' && 'https://marinacollier.github.io/tranquilo-rede/' || 'http://localhost:8080/' }}
+          BASE: ${{ inputs.alvo == 'site' && 'https://tranquilomusica.github.io/tranquilo-rede/homolog/' || 'http://localhost:8080/' }}
           EXECUCAO: ${{ github.run_id }}
           DOMINIO: ${{ inputs.dominio }}
         run: node scripts/testar-producao.mjs

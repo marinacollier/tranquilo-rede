@@ -8,8 +8,9 @@ NUNCA entram no repositório (ele é público).
 - O repositório saiu de `marinacollier/tranquilo-rede` e foi para `tranquilomusica/tranquilo-rede` (mantido público:
   GitHub Pages gratuito e minutos de Actions ilimitados). Os segredos do Actions (`SUPABASE_ACCESS_TOKEN`, `SITE_SECRET`)
   vão junto na transferência: confira em Settings → Secrets and variables → Actions.
-- O GitHub Pages da org serve em `https://tranquilomusica.github.io/tranquilo-rede/` (raiz = homolog, `/prd` = produção).
-  O endereço antigo `marinacollier.github.io/tranquilo-rede` deixa de funcionar (o GitHub não redireciona Pages).
+- Endereços (30/11/2026): **produção na raiz**, **homolog em `/homolog`** (com a faixa "HOMOLOG · teste" no topo); `/prd` só
+  redireciona para a raiz. Hoje em `https://tranquilomusica.github.io/tranquilo-rede/`; com o domínio, em `https://rede.tranquilomusica.com.br/`.
+  O endereço antigo `marinacollier.github.io/tranquilo-rede` não funciona mais (o GitHub não redireciona Pages).
 - A Marina tem acesso de Owner na Vercel (DNS de tranquilomusica.com.br) e no GitHub da org. A conta compartilhada
   `tranquilocomunicacao` (Owner, 2FA, no 1Password da empresa) fica como reserva.
 - Ambientes Supabase: homolog `edespqdbxhthzcmygake` (src/config.js) e produção `cgujgstuviuolzcpkakl` (src/config.prd.js).
@@ -29,9 +30,10 @@ NUNCA entram no repositório (ele é público).
    Conferir com o workflow "Auditar site do Tranquilo" (`auditar-site.yml`).
 3. **Ligar o domínio:** variável de repositório `SITE_DOMINIO = rede.tranquilomusica.com.br` ANTES da próxima publicação
    (sem ela o push forçado do gh-pages apaga o CNAME), depois Settings → Pages → Custom domain + Enforce HTTPS.
-   Com `SITE_DOMINIO`, `publicar.sh` põe a PRODUÇÃO na raiz, o homolog em `/teste` e mantém `/prd`.
+   `publicar.sh` sempre põe a PRODUÇÃO na raiz e o homolog em `/homolog`; com `SITE_DOMINIO`, grava o CNAME do domínio.
 4. **Supabase:** rodar `aplicar-emails.yml` com `alvo=prd` e `alvo=homolog` depois de ajustar o `site_url`
-   (produção: `https://rede.tranquilomusica.com.br/`; homolog: `https://rede.tranquilomusica.com.br/teste/`).
+   (produção: `https://rede.tranquilomusica.com.br/`; homolog: `https://rede.tranquilomusica.com.br/homolog/`). O script
+   escolhe sozinho: usa o domínio se ele já responde com HTTPS; senão, o github.io da org.
 5. **Testes:** `npm test`, a suíte e2e (tests/e2e) e o `verificar-prd.yml` (conta de equipe temporária, apagada no fim).
    Depois, a Marina clica em "Iniciar autenticação" do DKIM no Google Admin.
 6. **Habilitação do time (Gui, Bruno, Isa)** remarcada para 01/12, já no endereço novo. Decks:

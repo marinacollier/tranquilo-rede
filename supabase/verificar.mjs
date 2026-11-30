@@ -63,7 +63,7 @@ reg('login por e-mail habilitado', aut.status === 200 && a.external?.email === t
 reg('confirmação de e-mail ligada', aut.status === 200 && a.mailer_autoconfirm !== true, aut.status === 200 ? `confirmacao_por_email=${!a.mailer_autoconfirm}` : `HTTP ${aut.status}`);
 
 // 5. Site publicado com esta configuração e biblioteca acessível
-const site = await fetch('https://marinacollier.github.io/tranquilo-rede/config.js', { cache: 'no-store' }).then((r) => r.text()).catch((e) => String(e));
+const site = await fetch('https://tranquilomusica.github.io/tranquilo-rede/homolog/config.js', { cache: 'no-store' }).then((r) => r.text()).catch((e) => String(e));
 reg('site publicado aponta para este Supabase', site.includes(url), site.includes(url) ? 'config.js do site confere' : site.slice(0, 120));
 const lib = await fetch('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/+esm').then((r) => r.status).catch(() => 0);
 reg('biblioteca supabase-js (CDN)', lib === 200, `HTTP ${lib}`);
