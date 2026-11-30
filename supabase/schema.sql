@@ -3654,3 +3654,122 @@ drop policy if exists autoav_tirar on autoavaliacao;
 create policy autoav_tirar on autoavaliacao for delete using (eh_adm());
 drop trigger if exists trg_auditoria on autoavaliacao;
 create trigger trg_auditoria after insert or update or delete on autoavaliacao for each row execute function registrar_auditoria();
+
+-- =====================================================================
+-- v38: "Seja uma casa parceira" (briefing do Thales, 30/11/2026). Prospecção passiva: formulário público, sem login,
+-- com nota A/B/C automática (a mesma régua de src/candidatura.js) e origem de cada inscrição (campanha, canal, indicação).
+-- Quem não tem conta só ENVIA (função enviar_candidatura); ler e trabalhar a fila é de Operações (Gui) e da adm. Idempotente.
+-- =====================================================================
+create table if not exists candidaturas_casas (
+  id uuid primary key default gen_random_uuid(),
+  criado_em timestamptz not null default now(),
+  dados jsonb not null check (jsonb_typeof(dados) = 'object' and pg_column_size(dados) < 20000),
+  origem jsonb not null default '{}' check (jsonb_typeof(origem) = 'object' and pg_column_size(origem) < 2000),
+  cidade text,
+  score int not null default 0,
+  faixa text not null default 'C' check (faixa in ('A', 'B', 'C')),
+  motivos jsonb not null default '[]',
+  alertas jsonb not null default '[]',
+  status text not null default 'nova' check (status in ('nova', 'conversa', 'qualificada', 'fechada', 'descartada')),
+  nota text check (nota is null or length(nota) <= 2000),
+  atualizado_por uuid references perfis (id) on delete set null,
+  atualizado_em timestamptz
+);
+create index if not exists cand_casas_fila on candidaturas_casas (status, faixa, score desc);
+alter table candidaturas_casas enable row level security;
+revoke all on candidaturas_casas from anon, authenticated;
+grant select, update on candidaturas_casas to authenticated;
+drop policy if exists cand_ler on candidaturas_casas;
+create policy cand_ler on candidaturas_casas for select using (tem_area('operacoes'));
+drop policy if exists cand_trabalhar on candidaturas_casas;
+create policy cand_trabalhar on candidaturas_casas for update using (tem_area('operacoes')) with check (tem_area('operacoes'));
+drop trigger if exists trg_auditoria on candidaturas_casas;
+create trigger trg_auditoria after insert or update or delete on candidaturas_casas for each row execute function registrar_auditoria();
+
+-- Só status e nota mudam depois de enviada (a resposta e a nota originais ficam como chegaram).
+create or replace function proteger_candidatura() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  new.id := old.id; new.criado_em := old.criado_em; new.dados := old.dados; new.origem := old.origem; new.cidade := old.cidade;
+  new.score := old.score; new.faixa := old.faixa; new.motivos := old.motivos; new.alertas := old.alertas;
+  new.atualizado_por := auth.uid(); new.atualizado_em := now();
+  return new;
+end $$;
+drop trigger if exists trg_proteger_candidatura on candidaturas_casas;
+create trigger trg_proteger_candidatura before update on candidaturas_casas for each row execute function proteger_candidatura();
+
+-- Régua v1 (espelho de src/candidatura.js: mudar nos dois). Eliminatórias → C; soma até 100; A ≥ 65, B ≥ 45.
+create or replace function pontuar_candidatura(d jsonb) returns jsonb
+language plpgsql immutable set search_path = public as $$
+declare p int := 0; m jsonb := '[]'; a jsonb := '[]'; n int; cap numeric; cid text; rede boolean;
+  rec jsonb := coalesce(d -> 'recursos', '[]'); eq jsonb := coalesce(d -> 'equipe', '[]'); com jsonb := coalesce(d -> 'comunidade', '[]');
+begin
+  if jsonb_typeof(rec) <> 'array' then rec := '[]'; end if; if jsonb_typeof(eq) <> 'array' then eq := '[]'; end if; if jsonb_typeof(com) <> 'array' then com := '[]'; end if;
+  if d ->> 'modelo' = 'nao' then a := a || to_jsonb('Disse que não é o modelo de parceria que procura.'::text); end if;
+  if d ->> 'publico' = 'nao' then a := a || to_jsonb('Precisa de público maior que 80 a 120 pessoas.'::text); end if;
+  n := case d ->> 'tipo' when 'cafe_bar' then 20 when 'casa_shows' then 15 when 'eventos' then 8 when 'outro' then 5 else 0 end;
+  if n > 0 then p := p + n; m := m || to_jsonb('+' || n || ' tipo de negócio'); end if;
+  cap := case when coalesce(d ->> 'capacidade', '') ~ '^\d{1,6}(\.\d+)?$' then (d ->> 'capacidade')::numeric else 0 end;
+  n := case when cap >= 60 and cap <= 150 then 15 when (cap >= 40 and cap < 60) or (cap > 150 and cap <= 250) then 8 when cap > 0 then 2 else 0 end;
+  if n > 0 then p := p + n; m := m || to_jsonb('+' || n || ' capacidade em pé: ' || cap::int); end if;
+  n := case d ->> 'modelo' when 'sim' then 15 when 'desenvolver' then 8 else 0 end;
+  if n > 0 then p := p + n; m := m || to_jsonb('+' || n || ' assume a operação local'); end if;
+  n := case d ->> 'publico' when 'sim' then 10 when 'possivelmente' then 6 when 'avaliar' then 3 else 0 end;
+  if n > 0 then p := p + n; m := m || to_jsonb('+' || n || ' público de 80 a 120 faz sentido'); end if;
+  n := least(10, (case when rec ? 'som' then 4 else 0 end) + (case when rec ? 'luz' then 2 else 0 end) + (case when rec ? 'forn_som' or rec ? 'forn_luz' then 2 else 0 end)
+    + (case when rec ? 'mobiliario' then 2 else 0 end) + (case when rec ? 'experiencia' then 3 else 0 end));
+  if n > 0 then p := p + n; m := m || to_jsonb('+' || n || ' estrutura para shows'); end if;
+  n := least(12, (case d ->> 'responsavel' when 'produtor' then 8 when 'gerente' then 6 when 'proprietario' then 6 when 'contratar' then 1 else 0 end)
+    + (case when eq ? 'social' then 3 else 0 end) + (case when eq ? 'produtor' then 3 else 0 end));
+  if n > 0 then p := p + n; m := m || to_jsonb('+' || n || ' responsável e equipe'); end if;
+  n := case d ->> 'frequencia' when '4-7' then 10 when '8-11' then 10 when '12-18' then 8 when '18+' then 6 when '1-3' then 4 when 'nao_sei' then 2 else 0 end;
+  if n > 0 then p := p + n; m := m || to_jsonb('+' || n || ' frequência mensal'); end if;
+  n := case d ->> 'antecedencia' when '3m' then 8 when '2m' then 7 when '1m' then 4 when 'nao_sei' then 2 when 'menos' then 1 else 0 end;
+  if n > 0 then p := p + n; m := m || to_jsonb('+' || n || ' antecedência'); end if;
+  n := case d ->> 'implantacao' when 'progressivo' then 8 when 'consolidada' then 6 when 'resultado' then 2 else 0 end;
+  if n > 0 then p := p + n; m := m || to_jsonb('+' || n || ' visão de implantação'); end if;
+  n := least(6, 2 * (select count(*) from jsonb_array_elements_text(com) x where x <> 'nenhuma')::int);
+  if n > 0 then p := p + n; m := m || to_jsonb('+' || n || ' comunidade própria'); end if;
+  cid := lower(unaccent_simples(split_part(coalesce(d ->> 'cidade_uf', ''), '/', 1)));
+  rede := cid <> '' and exists (select 1 from unnest(array['são paulo','belo horizonte','rio de janeiro','brasília','curitiba','florianópolis','porto alegre',
+    'campinas','santos','santo andré','sorocaba','itajaí','salvador','recife']) c where unaccent_simples(c) = cid);
+  if rede then p := p + 5; m := m || to_jsonb('+5 cidade já na rede do Tranquilo'::text); end if;
+  p := least(100, p);
+  return jsonb_build_object('score', p, 'faixa', case when jsonb_array_length(a) > 0 then 'C' when p >= 65 then 'A' when p >= 45 then 'B' else 'C' end, 'motivos', m, 'alertas', a, 'rede', rede);
+end $$;
+
+-- Sem a extensão unaccent: troca só os acentos do português.
+create or replace function unaccent_simples(t text) returns text
+language sql immutable as $$
+  select translate(lower(trim(coalesce(t, ''))), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc')
+$$;
+
+-- Envio público (sem conta). Valida o mínimo, limita abuso (mesmo WhatsApp: 1 por hora; total: 300 por dia) e devolve
+-- só um "recebido" (a nota fica para a equipe).
+create or replace function enviar_candidatura(d jsonb, o jsonb default '{}') returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare wa text := regexp_replace(coalesce(d ->> 'whatsapp', ''), '\D', '', 'g'); r jsonb; novo uuid;
+begin
+  if jsonb_typeof(d) <> 'object' or pg_column_size(d) > 20000 then raise exception 'Formulário inválido.'; end if;
+  if coalesce(trim(d ->> 'nome_espaco'), '') = '' or coalesce(trim(d ->> 'cidade_uf'), '') = '' or coalesce(trim(d ->> 'nome'), '') = ''
+     or length(wa) < 10 or coalesce(d ->> 'tipo', '') = '' or coalesce(d ->> 'modelo', '') = '' then
+    raise exception 'Preencha nome do espaço, cidade, seu nome, WhatsApp com DDD, tipo de negócio e o modelo de parceria.';
+  end if;
+  if d ->> 'privacidade' is distinct from 'sim' then raise exception 'Para enviar, aceite o aviso de privacidade.'; end if;
+  if exists (select 1 from candidaturas_casas where regexp_replace(coalesce(dados ->> 'whatsapp', ''), '\D', '', 'g') = wa and criado_em > now() - interval '1 hour') then
+    raise exception 'Recebemos uma inscrição com este WhatsApp há pouco. Se quiser corrigir algo, fale com a gente.';
+  end if;
+  if (select count(*) from candidaturas_casas where criado_em > now() - interval '1 day') >= 300 then
+    raise exception 'Muitas inscrições hoje. Tente de novo amanhã.';
+  end if;
+  if o is null or jsonb_typeof(o) <> 'object' or pg_column_size(o) > 2000 then o := '{}'; end if;
+  r := pontuar_candidatura(d);
+  insert into candidaturas_casas (dados, origem, cidade, score, faixa, motivos, alertas)
+  values (d, o, left(split_part(d ->> 'cidade_uf', '/', 1), 120), (r ->> 'score')::int, r ->> 'faixa', r -> 'motivos', r -> 'alertas')
+  returning id into novo;
+  return jsonb_build_object('ok', true, 'id', novo);
+end $$;
+revoke all on function enviar_candidatura(jsonb, jsonb) from public;
+grant execute on function enviar_candidatura(jsonb, jsonb) to anon, authenticated;
+revoke all on function pontuar_candidatura(jsonb) from public, anon;
+grant execute on function pontuar_candidatura(jsonb) to authenticated;

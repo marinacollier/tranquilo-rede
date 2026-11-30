@@ -421,6 +421,8 @@ const TQConta = (() => {
       },
       async autoavaliacao() { const p = eu(); if (!p) return []; const m = db.autoav || {}; return Object.keys(m).filter((u) => p.tipo === "adm" || u === p.id).map((user_id) => ({ user_id, liberado_em: m[user_id] })); },
       async liberarAutoavaliacao(uid, sim) { if (eu().tipo !== "adm") throw new Error("Só a administração libera a autoavaliação."); db.autoav ||= {}; if (sim) { if (db.usuarios[uid]?.perfil.tipo !== "equipe") throw new Error("Só para a equipe."); db.autoav[uid] = agora(); } else delete db.autoav[uid]; gravar(); },
+      async candidaturas() { const p = eu(); if (!(p?.tipo === "adm" || (p?.tipo === "equipe" && (!p.areas?.length || p.areas.includes("operacoes"))))) throw new Error("Só Operações e a administração veem as candidaturas."); return [...(db.cand || [])].sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em))); },
+      async atualizarCandidatura(id, mud) { const x = (db.cand || []).find((y) => y.id === id); if (!x) throw new Error("Candidatura não encontrada."); if (mud.status) x.status = mud.status; if ("nota" in mud) x.nota = mud.nota; x.atualizado_em = agora(); x.atualizado_por = db.sessao; gravar(); },
       async definirAreas(pid, areas) { if (eu().tipo !== "adm") throw new Error("Só a administração define as áreas da equipe."); const u = db.usuarios[pid]; if (u && ["equipe", "adm"].includes(u.perfil.tipo)) u.perfil.areas = areas.length ? areas : null; gravar(); },
       async definirCombinados(cid, cb) { exigeEquipe(); Object.values(db.casas).find((y) => y.id === cid).combinados = cb; gravar(); },
       async semanal() { const p = eu(); return (db.sem || []).filter((x) => ["equipe", "adm"].includes(p?.tipo) || (x.user_id && x.user_id === p?.id) || (x.casa_ref && x.casa_ref === p?.vinculo_nome)); },
@@ -825,6 +827,8 @@ const TQConta = (() => {
       async criarProposta(n) { return ok(await sb.from("propostas_atualizacao").insert({ alvo_tipo: n.alvo_tipo, alvo_user: n.alvo_user || null, alvo_ref: n.alvo_ref || null, convite_email: n.convite_email || null, campos: n.campos || {}, disponibilidade: n.disponibilidade?.length ? n.disponibilidade : null, motivo: n.motivo || null }).select().single()); },
       async responderProposta(pid, aceitar, ajustes) { return ok(await sb.rpc("responder_proposta", { pid, aceitar, ajustes: ajustes || null })); },
       async definirAreas(conta, areas) { ok(await sb.rpc("definir_areas", { conta, novas: areas })); },
+      async candidaturas() { const r = await sb.from("candidaturas_casas").select("*").order("criado_em", { ascending: false }).limit(1000); if (r.error && /candidaturas_casas/.test(r.error.message || "")) return []; return ok(r); },
+      async atualizarCandidatura(id, mud) { ok(await sb.from("candidaturas_casas").update(mud).eq("id", id)); },
       async autoavaliacao() { const r = await sb.from("autoavaliacao").select("user_id,liberado_em"); if (r.error && /autoavaliacao/.test(r.error.message || "")) return []; return ok(r); },
       async liberarAutoavaliacao(uid, sim) { ok(sim ? await sb.from("autoavaliacao").insert({ user_id: uid }) : await sb.from("autoavaliacao").delete().eq("user_id", uid)); },
       async semanal() { const r = await sb.from("disponibilidade_semanal").select("casa_ref,user_id,dias,cidade"); return ok(r.error && /cidade/.test(r.error.message || "") ? await sb.from("disponibilidade_semanal").select("casa_ref,user_id,dias") : r); },
@@ -902,7 +906,7 @@ const TQConta = (() => {
     // Equipe e adm sempre abrem o pacote interno, mesmo que a conta tenha vindo de um vínculo antigo de artista/casa.
     // Código colado e ainda não confirmado pela adm também abre as métricas (é o mesmo que entrar pelo código).
     const cod = ["equipe", "adm"].includes(perfil.tipo) ? await api.chaveInterna(perfil.tipo) : perfil.codigo_acesso || perfil.vinculo_pedido;
-    S.pac = null; S.eq = null; S.autoav = undefined; S.hub = null; S.campAbertas = null; S.campForm = null; S.tri = null; S.eqcEd = null; S.triEd = null; S.disp = undefined; S.fichaPedido = false; S.sub = {};   // nada da conta anterior fica na tela
+    S.pac = null; S.eq = null; S.autoav = undefined; S.cand = undefined; S.hub = null; S.campAbertas = null; S.campForm = null; S.tri = null; S.eqcEd = null; S.triEd = null; S.disp = undefined; S.fichaPedido = false; S.sub = {};   // nada da conta anterior fica na tela
     if (cod) {
       // O pacote precisa ser do mesmo tipo da conta (conta rebaixada não continua vendo o painel antigo).
       try { const pac = await abrirPacote(cod); if (S.conta?.perfil.id === perfil.id && pac.perfil === perfil.tipo) S.pac = pac; }
@@ -1028,7 +1032,7 @@ const TQConta = (() => {
     g_hoje: ["Início", [["inicio", "Comece por aqui"], ["hoje", "Para você"], ["acompanhamento", "Acompanhamento"], ["feito", "Seu histórico"], ["evolucao", "Sua evolução"], ["geral", "A rede"], ["painel", "Painel da operação"], ["operacao", "Operação"]]],
     g_datas: ["Datas", [["datas_portal", "Criar datas"], ["lado_a_lado", "Artista e casa"], ["agenda_casas", "Agenda das casas"], ["datas", "Datas do Notion"]]],
     g_artistas: ["Curadoria", [["curadoria", "Curadoria"], ["base_artistas", "Base de artistas"], ["artistas", "Histórico dos artistas"]]],
-    g_casas: ["Casas", [["casas_cad", "Fichas das casas"], ["base_casas", "Base de casas"], ["casas", "Histórico das casas"], ["trilhas", "Treinamentos"]]],
+    g_casas: ["Casas", [["candidatas", "Candidatas (Seja parceira)"], ["casas_cad", "Fichas das casas"], ["base_casas", "Base de casas"], ["casas", "Histórico das casas"], ["trilhas", "Treinamentos"]]],
     g_contratos: ["Contratos", [["documentos", "Contratos e documentos"]]],
     g_campanhas: ["Campanhas", [["campanhas", "Campanhas"], ["demanda", "Demanda"]]],
     g_adm: ["Administração", [["estrategia", "O que está dando certo"], ["pessoas", "Pessoas"], ["prontidao", "Prontidão"], ["relatos", "Relatos"], ["piloto", "Piloto com parceiros"], ["desempenho", "Desempenho da equipe"], ["historico", "Histórico de alterações"], ["acessos", "Acessos"]]],
@@ -2630,6 +2634,7 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
     // Começa fechadinho: uma linha por data com o % de cada papel; abre para as ações, o Feito e os SOS.
     desempenho() { return telaDesempenho(); },
     piloto() { return telaPiloto(); },
+    candidatas() { return telaCandidatas(); },
     evolucao() { return telaEvolucao(); },
     acompanhamento() {
       const E = S.eq; if (!E) { carregarEquipe(); return carregando("o acompanhamento"); }
@@ -4353,6 +4358,52 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
       ${lista.length ? lista.map(card).join("") : vazio("Nenhuma casa com data nas próximas 3 semanas", "Quando houver datas no Notion ou criadas no portal, as casas aparecem aqui.")}
       ${dobra("piloto-equipe", "Mensagem para a equipe (quinta)", "o que muda para a Isa, o Bruno e o Gui · copiar e mandar no grupo", `<textarea id="pilotoMsgEq" readonly rows="6" style="width:100%">${esc(msgEquipe)}</textarea><div class="barra-acoes" style="margin-top:6px"><button class="btn sm" data-copiar-msg="pilotoMsgEq">Copiar a mensagem</button><span class="muted" style="font-size:13px"></span></div>`)}`;
   }
+  // Candidatas (briefing do Thales, 30/11/2026): fila da prospecção passiva para Operações. Ordem: status, faixa (A, B, C),
+  // nota e cidade da rede. A e B aparecem; C fica numa dobra (inteligência de mercado, sem pesar para o Gui).
+  const ORDEM_STATUS = { nova: 0, conversa: 1, qualificada: 2, fechada: 3, descartada: 4 };
+  const NOME_STATUS = { nova: "Nova", conversa: "Em conversa", qualificada: "Qualificada", fechada: "Parceria fechada", descartada: "Descartada" };
+  function carregarCand() { if (S.cand !== undefined) return; S.cand = null; api.candidaturas().then((r) => { S.cand = r || []; render(); }).catch((e) => { S.cand = { erro: traduz(e.message || "") }; render(); }); }
+  function telaCandidatas() {
+    const p = S.conta?.perfil; if (!(p?.tipo === "adm" || temArea("operacoes"))) return `<div class="alert"><b>Esta tela é de Operações.</b></div>`;
+    carregarCand(); if (S.cand === null) return carregando("as candidatas");
+    if (S.cand?.erro) return `<div class="alert crit"><b>Não foi possível carregar.</b>${esc(S.cand.erro)}</div>`;
+    const C = window.TQCandidatura, R = (k, v) => C.rotulo(k, v), lista = S.cand, k = (x) => String(x || "").toLowerCase();
+    const link = new URL("seja-parceira", location.href.replace(/#.*$/, "")).href;
+    const ordenar = (xs) => [...xs].sort((a, b) => (ORDEM_STATUS[a.status] ?? 9) - (ORDEM_STATUS[b.status] ?? 9) || a.faixa.localeCompare(b.faixa) || b.score - a.score);
+    const quando = (iso) => { const d = Math.round((Date.now() - Date.parse(iso)) / 864e5); return d <= 0 ? "hoje" : d === 1 ? "ontem" : `há ${d} dias`; };
+    const origemTxt = (o = {}) => [o.utm_source, o.utm_campaign, o.ref && "indicação: " + o.ref, o.canal].filter(Boolean).join(" · ") || o.referrer || "direto";
+    const card = (x) => { const d = x.dados || {}, wa = soDigitos(d.whatsapp || ""), msg = `Oi, ${String(d.nome || "").split(" ")[0]}! Aqui é do Tranquilo (Operações). Recebemos o seu interesse em trazer o Tranquilo para o ${d.nome_espaco}. Podemos conversar uns 15 minutos esta semana?`;
+      const respostas = [["Tipo", d.tipo === "outro" ? d.tipo_outro : R("tipo", d.tipo)], ["Capacidade em pé", d.capacidade], ["Modelo de parceria", R("modelo", d.modelo)], ["Público de 80 a 120", R("publico", d.publico)],
+        ["Estrutura", (d.recursos || []).map((v) => R("recursos", v)).join(" ")], ["Equipe", (d.equipe || []).map((v) => R("equipe", v)).join(" ")], ["Responsável", R("responsavel", d.responsavel)],
+        ["Dias fortes", (d.dias_fortes || []).map((v) => R("dias_fortes", v)).join(", ")], ["Dias de interesse", (d.dias_interesse || []).map((v) => R("dias_interesse", v)).join(", ")],
+        ["Frequência", R("frequencia", d.frequencia)], ["Antecedência", R("antecedencia", d.antecedencia)], ["Implantação", R("implantacao", d.implantacao)],
+        ["Comunidade", [(d.comunidade || []).map((v) => R("comunidade", v)).join(" "), d.comunidade_tamanho].filter(Boolean).join(" · ")], ["Interesse", (d.motivacao || []).map((v) => R("motivacao", v)).join(" ")],
+        ["Instagram ou site", d.instagram], ["Mensagem", d.mensagem]].filter(([, v]) => v);
+      return `<details class="card" data-dobra="cand:${esc(x.id)}"${S.dobras?.["cand:" + x.id] ? " open" : ""}><summary><span class="badge ${x.faixa === "A" ? "b-good" : x.faixa === "B" ? "b-warn" : ""}">${esc(x.faixa)} · ${x.score}</span> <b>${esc(d.nome_espaco || "")}</b> <span class="muted">· ${esc(d.cidade_uf || "")} · ${esc(R("frequencia", d.frequencia) || "")} · ${quando(x.criado_em)} · ${esc(NOME_STATUS[x.status] || x.status)}</span></summary>
+        ${(x.alertas || []).length ? `<div class="alert crit" style="margin:8px 0"><b>Atenção</b>${(x.alertas || []).map(esc).join(" ")}</div>` : ""}
+        <p class="muted" style="font-size:13px;margin:6px 0">Por que essa nota: ${(x.motivos || []).map(esc).join(" · ") || "–"}</p>
+        <p style="font-size:14px;margin:6px 0"><b>${esc(d.nome || "")}</b> (${esc(d.funcao || "")}) · origem: ${esc(origemTxt(x.origem))}</p>
+        <div class="tbl-wrap" style="overflow-x:auto"><table class="tbl"><tbody>${respostas.map(([r, v]) => `<tr><td style="width:28%"><b>${esc(r)}</b></td><td>${esc(String(v))}</td></tr>`).join("")}</tbody></table></div>
+        <div class="barra-acoes" style="margin-top:8px"><a class="btn sm pri" href="https://wa.me/${wa}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Chamar no WhatsApp</a>
+          <label style="font-size:14px">Status <select data-cand-status="${esc(x.id)}">${Object.entries(NOME_STATUS).map(([v, t]) => `<option value="${v}"${x.status === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>
+          ${x.status === "fechada" ? `<button class="btn sm" data-piloto-convidar="casa|${esc(d.nome_espaco || "")}">Convidar para o portal</button>` : ""}</div>
+        <label class="fcampo" style="margin-top:8px"><b>Nota interna</b><textarea data-cand-nota="${esc(x.id)}" rows="2" maxlength="2000">${esc(x.nota || "")}</textarea></label>
+        <button class="btn sm" data-cand-salvar-nota="${esc(x.id)}">Salvar a nota</button></details>`; };
+    const ab = ordenar(lista.filter((x) => x.faixa !== "C" && x.status !== "descartada")), c = ordenar(lista.filter((x) => x.faixa === "C" || x.status === "descartada"));
+    const conta = (f) => lista.filter(f).length, porOrigem = {}, porCidade = {}, porFreq = {}, porTipo = {};
+    for (const x of lista) { const o = x.origem?.utm_source || (x.origem?.ref ? "indicação" : "direto"); porOrigem[o] = (porOrigem[o] || 0) + 1; porCidade[x.cidade || "?"] = (porCidade[x.cidade || "?"] || 0) + 1;
+      const fr = R("frequencia", x.dados?.frequencia) || "não respondeu"; porFreq[fr] = (porFreq[fr] || 0) + 1; const t = R("tipo", x.dados?.tipo) || "?"; porTipo[t] = (porTipo[t] || 0) + 1; }
+    const top = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k2, v]) => `${esc(k2)} (${v})`).join(" · ") || "–";
+    const canais = [["Instagram São Paulo", "instagram", "social", "sp"], ["Instagram Belo Horizonte", "instagram", "social", "bh"], ["Instagram de outras cidades", "instagram", "social", "regionais"], ["Grupos de WhatsApp", "whatsapp", "comunidade", "grupos"], ["Campanha paga (troque a cidade)", "meta", "pago", "cidade"], ["Indicação do público", "indicacao", "boca-a-boca", "indique"]];
+    const num = (v, rot) => `<div class="dsp-num"><b>${v}</b><span>${rot}</span></div>`;
+    return `<div class="tag">Operações · prospecção passiva</div><h1>Candidatas: Seja uma casa parceira</h1>
+      <p class="sub">Casas que se inscreveram sozinhas pela página pública, já com nota A, B ou C. A fila mostra A e B primeiro; as C ficam guardadas para conhecer o mercado, sem pesar no dia a dia.</p>
+      <div class="dsp-grid">${num(lista.length, "formulários recebidos")}${num(conta((x) => x.faixa === "A"), "nota A")}${num(conta((x) => x.faixa === "B"), "nota B")}${num(conta((x) => x.faixa === "C"), "nota C")}${num(conta((x) => x.status === "conversa"), "em conversa")}${num(conta((x) => x.status === "fechada"), "parcerias fechadas")}</div>
+      ${dobra("cand-intel", "Inteligência de mercado", "origem, cidades, tipos de negócio e frequência desejada", `<ul class="passos md-lista"><li><b>Origem:</b> ${top(porOrigem)}</li><li><b>Cidades:</b> ${top(porCidade)}</li><li><b>Tipos de negócio:</b> ${top(porTipo)}</li><li><b>Frequência desejada:</b> ${top(porFreq)}</li></ul>`)}
+      ${dobra("cand-links", "Links para divulgar", "um link por canal, para saber de onde veio cada inscrição", `<p class="muted" style="font-size:13px">Página pública: <a href="${esc(link)}" target="_blank" rel="noopener">${esc(link)}</a></p><ul class="passos md-lista">${canais.map(([n, src, med, camp]) => { const l = `${link}?utm_source=${src}&utm_medium=${med}&utm_campaign=${camp}`; return `<li><b>${esc(n)}</b><br><span style="font-size:13px;word-break:break-all">${esc(l)}</span></li>`; }).join("")}</ul>`)}
+      <h2>Fila (A e B) · ${ab.length}</h2>${ab.length ? `<div class="list">${ab.map(card).join("")}</div>` : vazio("Nenhuma candidata A ou B ainda", "Quando a página for divulgada, as inscrições aparecem aqui já com nota.")}
+      ${c.length ? dobra("cand-c", `Nota C e descartadas (${c.length})`, "guardadas para conhecer o mercado", `<div class="list">${c.map(card).join("")}</div>`) : ""}`;
+  }
   function telaDesempenho() {
     if (S.conta?.perfil.tipo !== "adm") return `<div class="alert"><b>Só a administração vê esta tela.</b></div>`;
     const E = S.eq; if (!E) { carregarEquipe(); return carregando("o desempenho da equipe"); }
@@ -5448,6 +5499,7 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
       await acao(fok, async () => { for (const it of itens) await api.marcar(evId, it, true); TQDiario.registrar("fechou_data", { papel, n: itens.length }); S.fecharPend = null; const y = scrollY; S.eq.chk = await api.checklistTodos(); render(); scrollTo(0, y); }, { ok: `Data fechada: ${itens.length} ${itens.length === 1 ? "passo marcado" : "passos marcados"} como feito.` });
       return;
     }
+    const csn = t.closest("[data-cand-salvar-nota]"); if (csn) { const id = csn.dataset.candSalvarNota, nota = document.querySelector(`[data-cand-nota="${id}"]`)?.value || ""; await acao(csn, async () => { await api.atualizarCandidatura(id, { nota }); S.cand = undefined; }, { ok: "Nota salva." }); render(); return; }
     const pil = t.closest("[data-piloto]"); if (pil) { const n = pil.dataset.piloto, xs = lerPiloto().filter((x) => x !== n); if (pil.checked) xs.push(n); gravarPiloto(xs); render(); return; }
     const pcv = t.closest("[data-piloto-convidar]"); if (pcv) { const [tipo, ...nm] = pcv.dataset.pilotoConvidar.split("|"); S.convTipo = tipo; S.convPre = { nome: nm.join("|") }; S.convRasc = null; irPara("convites"); render(); scrollTo(0, 0); return; }
     if (t.closest("[data-autoav]")) { const x = t.closest("[data-autoav]"), uid = x.dataset.autoav, sim = x.checked; x.disabled = true;
@@ -5954,6 +6006,7 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
     }
     if (t.id === "histFiltro") { S.histFiltro = t.value; render(); return; }
     if (t.id === "eqStatus" || t.id === "eqFaixa") { S.eqf[t.id === "eqStatus" ? "status" : "faixa"] = t.value; render(); }
+    if (t.dataset?.candStatus) { const id = t.dataset.candStatus, status = t.value; t.disabled = true; api.atualizarCandidatura(id, { status }).then(() => { S.cand = undefined; render(); }).catch((e) => { t.disabled = false; alert(traduz(e.message || "Não foi possível salvar.")); }); return; }
     if (t.id === "cvTipo") { S.convRasc = { nome: $("#cvNome")?.value || "", email: $("#cvEmail")?.value || "", wa: $("#cvWa")?.value || "" }; S.convTipo = t.value; S.convPre = null; render(); return; }
     if (t.id === "cvVinc") { const nome = t.value.split("|")[1] || "", n = $("#cvNome"); if (n && !n.value) n.value = nome; return; }
     if (t.id === "avCidade") { const o = $("#avOutra"); if (o) o.hidden = t.value !== "__outra"; return; }

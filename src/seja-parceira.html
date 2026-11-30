@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Seja uma casa parceira do Tranquilo</title>
+<meta name="description" content="Transforme o potencial do seu espaço em novas oportunidades de receita através da música.">
+<meta name="robots" content="noindex">
+<style>
+:root{--bg:#0B0C10;--card:#14161C;--linha:#262A33;--txt:#F2EFE8;--suave:#AEB4C2;--acento:#8E9CF5;--ambar:#F2B84B;--erro:#FF8A7A}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--txt);font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:680px;margin:0 auto;padding:28px max(18px,env(safe-area-inset-left)) 80px max(18px,env(safe-area-inset-right))}
+.marca{font-weight:800;letter-spacing:2px;font-size:13px;color:var(--acento);margin:0 0 18px}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:34px;line-height:1.1;margin:0 0 14px}
+.lead{color:var(--suave);margin:0 0 10px}
+fieldset{border:1px solid var(--linha);background:var(--card);border-radius:16px;padding:18px;margin:16px 0}
+legend{font-weight:700;padding:0 6px}
+.q{margin:14px 0}.q>b{display:block;margin-bottom:6px}
+.ajuda{color:var(--suave);font-size:14px;margin:4px 0 8px}
+input[type=text],input[type=tel],input[type=number],textarea{width:100%;font:inherit;color:var(--txt);background:#0F1116;border:1px solid var(--linha);border-radius:10px;padding:12px}
+textarea{min-height:90px}
+label.op{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--linha);border-radius:10px;margin:6px 0;cursor:pointer}
+label.op input{margin-top:4px;width:20px;height:20px;flex:none;accent-color:var(--acento)}
+label.op:has(input:checked){border-color:var(--acento);background:rgba(142,156,245,.08)}
+.dias{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px}
+.oculto{display:none}
+button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 22px;background:var(--acento);color:#0B0C10;cursor:pointer;width:100%}
+button:disabled{opacity:.6}
+.erro{color:var(--erro);font-weight:600;margin:10px 0}
+.aviso{font-size:14px;color:var(--suave)}
+.fim{border:1px solid var(--acento);background:rgba(142,156,245,.08);border-radius:16px;padding:22px}
+a{color:var(--acento)}
+</style>
+</head>
+<body>
+<main>
+<p class="marca">TRANQUILO.</p>
+<h1>Seja uma casa parceira do Tranquilo</h1>
+<p class="lead"><b>Transforme o potencial do seu espaço em novas oportunidades de receita através da música.</b></p>
+<p class="lead">Há oito anos, o Tranquilo conecta artistas, espaços e públicos através de experiências musicais intimistas. Estamos expandindo nossa rede pelo Brasil, oferecendo aos empreendedores a oportunidade de aumentar a rentabilidade de seus estabelecimentos, atrair novos consumidores e fortalecer sua relevância cultural.</p>
+<p class="lead">Nossa plataforma disponibiliza marca, método, curadoria, rede de artistas, estrutura de contratação e circulação artística, modelos de divulgação e orientações de implantação, permitindo que nossos parceiros desenvolvam uma programação musical recorrente aproveitando os ativos que seus negócios já possuem.</p>
+<p class="lead">Vamos conhecer seu negócio? Leva uns 5 minutos.</p>
+
+<form id="f" novalidate>
+<fieldset><legend>1. Qual é o seu estabelecimento?</legend>
+  <div class="q"><b>Nome do espaço</b><input type="text" name="nome_espaco" maxlength="160" autocomplete="organization"></div>
+  <div class="q"><b>Cidade e estado</b><input type="text" name="cidade_uf" maxlength="120" placeholder="Ex.: Santo André/SP"></div>
+  <div class="q"><b>Instagram ou site</b><input type="text" name="instagram" maxlength="200" placeholder="@seuespaco ou www…"></div>
+</fieldset>
+<fieldset><legend>2. Como podemos falar com você?</legend>
+  <div class="q"><b>Nome</b><input type="text" name="nome" maxlength="120" autocomplete="name"></div>
+  <div class="q"><b>Função no estabelecimento</b><input type="text" name="funcao" maxlength="120" placeholder="Ex.: proprietária, gerente"></div>
+  <div class="q"><b>WhatsApp</b><input type="tel" name="whatsapp" maxlength="30" inputmode="tel" autocomplete="tel" placeholder="(11) 98888-7777"></div>
+</fieldset>
+<fieldset><legend>3. Qual opção melhor descreve seu negócio?</legend><div data-q="tipo"></div>
+  <div class="q oculto" id="tipoOutro"><b>Qual?</b><input type="text" name="tipo_outro" maxlength="160"></div>
+</fieldset>
+<fieldset><legend>4. Capacidade</legend>
+  <div class="q"><b>Quantas pessoas em pé cabem confortavelmente no seu espaço destinado às apresentações musicais?</b>
+  <p class="ajuda">Informe uma estimativa da capacidade, considerando o público em pé, sem superlotação.</p>
+  <input type="number" name="capacidade" min="1" max="100000" inputmode="numeric" placeholder="Ex.: 100"></div>
+</fieldset>
+<fieldset><legend>5. Modelo de parceria</legend>
+  <p class="ajuda">O Tranquilo trabalha com parceiros responsáveis pela realização local dos eventos, pela liderança de suas equipes, pela mobilização de suas comunidades e pela implementação dos nossos métodos de operação e divulgação. Não trabalhamos com a simples locação de espaços.</p>
+  <div data-q="modelo"></div>
+</fieldset>
+<div id="resto">
+<fieldset><legend>6. Público</legend>
+  <p class="ajuda">Nossa programação é predominantemente intimista, com uma referência de público de 80 a 120 pessoas por apresentação. Considerando a estrutura e os custos do seu estabelecimento, esse volume de público apresenta potencial econômico para seu negócio?</p>
+  <div data-q="publico"></div>
+  <p class="aviso">Essa faixa representa uma referência do produto, não uma garantia de público.</p>
+</fieldset>
+<fieldset><legend>7. Estrutura</legend><p class="ajuda">Quais recursos seu estabelecimento já possui? Selecione todas as opções aplicáveis.</p><div data-q="recursos"></div></fieldset>
+<fieldset><legend>8. Equipe</legend><p class="ajuda">Quais profissionais fazem parte da sua equipe atualmente ou trabalham de forma recorrente com seu estabelecimento? Selecione todas as opções aplicáveis.</p><div data-q="equipe"></div>
+  <div class="q"><b>Quem seria o principal responsável pela implantação e pelo acompanhamento da programação do Tranquilo em seu estabelecimento?</b><div data-q="responsavel"></div></div>
+</fieldset>
+<fieldset><legend>9. Dias</legend>
+  <div class="q"><b>Dias de maior resultado comercial</b><div class="dias" data-q="dias_fortes"></div></div>
+  <div class="q"><b>Dias de interesse para a programação do Tranquilo</b><p class="ajuda">É possível selecionar mais de um dia em cada campo.</p><div class="dias" data-q="dias_interesse"></div></div>
+</fieldset>
+<fieldset><legend>10. Frequência e antecedência</legend>
+  <p class="ajuda">Nosso objetivo é construir uma programação recorrente, com planejamento antecipado, permitindo maior eficiência na contratação e circulação dos artistas.</p>
+  <div class="q"><b>Caso a parceria apresente bons resultados, qual frequência mensal você teria interesse em desenvolver?</b><div data-q="frequencia"></div></div>
+  <div class="q"><b>Com qual antecedência você consegue disponibilizar datas?</b><div data-q="antecedencia"></div></div>
+</fieldset>
+<fieldset><legend>11. Implantação</legend>
+  <p class="ajuda">A implantação de uma programação musical recorrente pode exigir um período inicial de aprendizado, ajustes e desenvolvimento de público. Como você enxerga esse processo?</p><div data-q="implantacao"></div>
+</fieldset>
+<fieldset><legend>12. Comunidade</legend><p class="ajuda">Quais ativos de relacionamento com consumidores seu estabelecimento já possui? Selecione todas as opções aplicáveis.</p><div data-q="comunidade"></div>
+  <div class="q"><b>Opcional: tamanho aproximado das suas principais comunidades ou bases</b><input type="text" name="comunidade_tamanho" maxlength="300" placeholder="Ex.: 2 grupos de WhatsApp com 400 pessoas"></div>
+</fieldset>
+<fieldset><legend>13. Interesse</legend><p class="ajuda">O que mais desperta seu interesse em implementar o Tranquilo no seu estabelecimento? Selecione até três opções.</p><div data-q="motivacao"></div></fieldset>
+<fieldset><legend>14. Algo mais?</legend><p class="ajuda">O que mais você gostaria que soubéssemos sobre seu estabelecimento, seus objetivos ou suas expectativas em relação ao Tranquilo? (opcional)</p><textarea name="mensagem" maxlength="2000"></textarea></fieldset>
+</div>
+<fieldset><legend>Privacidade</legend>
+  <p class="aviso">Usamos os dados deste formulário (nome, função, WhatsApp e informações do estabelecimento) só para avaliar a parceria e entrar em contato sobre ela. Eles ficam guardados com segurança pela equipe do Tranquilo, não são vendidos nem compartilhados com terceiros e podem ser apagados quando você pedir. Saiba mais na <a href="https://tranquilomusica.com.br/politica-de-privacidade" target="_blank" rel="noopener">Política de Privacidade</a>.</p>
+  <label class="op"><input type="checkbox" name="privacidade" value="sim"> <span>Li e concordo com o uso dos meus dados para avaliar a parceria.</span></label>
+</fieldset>
+<p class="erro" id="erro" role="alert" aria-live="polite"></p>
+<button type="submit" id="enviar">Enviar</button>
+</form>
+<div class="fim oculto" id="fim" role="status" tabindex="-1">
+  <h2 style="margin-top:0">Obrigado pelo seu interesse em construir essa programação com o Tranquilo!</h2>
+  <p>Nossa equipe avaliará as informações compartilhadas e, caso exista compatibilidade entre nossos negócios e nosso planejamento de expansão, entraremos em contato para conversar sobre os próximos passos.</p>
+</div>
+</main>
+<script src="config.js?v=__V__"></script>
+<script src="candidatura.js?v=__V__"></script>
+<script>
+"use strict";
+(function () {
+  const C = window.TQCandidatura, f = document.getElementById("f"), cfg = window.TQ_CONFIG || {};
+  // Monta as opções de cada pergunta a partir de candidatura.js (a mesma lista que o portal e a régua usam).
+  for (const box of document.querySelectorAll("[data-q]")) {
+    const k = box.dataset.q, [, tipo, ops] = C.Q[k], uma = tipo === "uma";
+    box.innerHTML = ops.map(([v, r]) => `<label class="op"><input type="${uma ? "radio" : "checkbox"}" name="${k}" value="${v}"> <span>${r}</span></label>`).join("");
+  }
+  // Origem: parâmetros de campanha do link (utm_*, ref, canal) e de onde a pessoa veio.
+  const u = new URLSearchParams(location.search), origem = {};
+  for (const k of ["utm_source", "utm_medium", "utm_campaign", "utm_content", "ref", "canal", "cidade"]) if (u.get(k)) origem[k] = u.get(k).slice(0, 80);
+  try { if (document.referrer) origem.referrer = new URL(document.referrer).hostname.slice(0, 80); } catch {}
+  const ler = () => { const d = {}; for (const el of f.elements) { if (!el.name) continue;
+    if (el.type === "checkbox" && el.name !== "privacidade") { (d[el.name] ||= []); if (el.checked) d[el.name].push(el.value); }
+    else if (el.type === "radio") { if (el.checked) d[el.name] = el.value; }
+    else if (el.type === "checkbox") d[el.name] = el.checked ? "sim" : "";
+    else d[el.name] = el.value.trim(); } return d; };
+  const atualizar = () => { const d = ler();
+    document.getElementById("tipoOutro").classList.toggle("oculto", d.tipo !== "outro");
+    document.getElementById("resto").classList.toggle("oculto", d.modelo === "nao");   // "não é o modelo": vai direto para o fim
+    const mot = f.querySelectorAll('input[name="motivacao"]'), n = [...mot].filter((x) => x.checked).length;
+    mot.forEach((x) => { x.disabled = !x.checked && n >= 3; });
+    // "Nenhum" exclui o resto nos campos de múltipla escolha.
+    for (const [campo, nenhum] of [["recursos", "nenhum"], ["comunidade", "nenhuma"], ["dias_fortes", "sem_operacao"]]) {
+      const xs = [...f.querySelectorAll(`input[name="${campo}"]`)], marcouNenhum = xs.find((x) => x.value === nenhum)?.checked;
+      xs.forEach((x) => { if (x.value !== nenhum) x.disabled = !!marcouNenhum; });
+    } };
+  f.addEventListener("change", atualizar); atualizar();
+  f.addEventListener("submit", async (ev) => {
+    ev.preventDefault(); const erro = document.getElementById("erro"), bt = document.getElementById("enviar"), d = ler();
+    if (d.modelo === "nao") for (const k of Object.keys(d)) if (!["nome_espaco", "cidade_uf", "instagram", "nome", "funcao", "whatsapp", "tipo", "tipo_outro", "capacidade", "modelo", "privacidade"].includes(k)) delete d[k];
+    const falta = C.faltando(d);
+    if (falta.length) { erro.textContent = "Falta: " + falta.join(", ") + "."; return; }
+    if (d.privacidade !== "sim") { erro.textContent = "Para enviar, marque que concorda com o aviso de privacidade."; return; }
+    erro.textContent = ""; bt.disabled = true; bt.textContent = "Enviando…";
+    try {
+      if (cfg.supabaseUrl && cfg.supabaseAnonKey) {
+        const r = await fetch(cfg.supabaseUrl + "/rest/v1/rpc/enviar_candidatura", { method: "POST", headers: { apikey: cfg.supabaseAnonKey, Authorization: "Bearer " + cfg.supabaseAnonKey, "Content-Type": "application/json" }, body: JSON.stringify({ d, o: origem }) });
+        if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.message || "Não foi possível enviar agora."); }
+      } else {
+        // Modo demonstração (sem banco): guarda no navegador, no mesmo lugar que o portal de demonstração lê.
+        const db = JSON.parse(localStorage.getItem("tq-demo-v1") || "{}"), p = C.pontuar(d);
+        (db.cand ||= []).push({ id: "cand-" + Date.now(), criado_em: new Date().toISOString(), dados: d, origem, cidade: C.cidadeDe(d.cidade_uf), score: p.score, faixa: p.faixa, motivos: p.motivos, alertas: p.alertas, status: "nova" });
+        localStorage.setItem("tq-demo-v1", JSON.stringify(db));
+      }
+      f.classList.add("oculto"); const fim = document.getElementById("fim"); fim.classList.remove("oculto"); fim.focus(); scrollTo(0, 0);
+    } catch (e) { erro.textContent = String(e.message || e); bt.disabled = false; bt.textContent = "Enviar"; }
+  });
+})();
+</script>
+</body>
+</html>
