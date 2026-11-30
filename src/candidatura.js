@@ -97,5 +97,35 @@
     return f;
   }
 
-  g.TQCandidatura = { Q, DIAS, CIDADES_REDE, pontuar, faltando, rotulo, cidadeDe };
+  // Classificação em palavras (pedido do Thales, 30/11/2026: "sem score, sem semáforo; diga se vale a atenção").
+  // A régua acima só ordena a fila; o que a equipe lê é isto.
+  const CLASSE = {
+    A: { nome: "Muito potencial", frase: "Vale a atenção do Gui agora." },
+    B: { nome: "Precisa de qualificação", frase: "Pode dar certo, mas precisa de uma conversa para entender melhor." },
+    C: { nome: "Fora do perfil", frase: "Não vale gastar tempo agora; fica guardada para conhecer o mercado." },
+  };
+  /** Parecer em texto: o que pesa a favor e o que preocupa, em frases curtas, a partir das respostas. */
+  function parecer(d = {}, r = pontuar(d)) {
+    const a = [], c = [], arr = (k) => (Array.isArray(d[k]) ? d[k] : []), cap = Number(d.capacidade) || 0;
+    const tipo = { cafe_bar: "café, bar ou restaurante com público recorrente", casa_shows: "casa de shows com programação", eventos: "espaço de eventos", outro: d.tipo_outro || "outro tipo de negócio" }[d.tipo];
+    if (tipo) (d.tipo === "eventos" ? c : a).push(`É ${tipo}${d.tipo === "eventos" ? ", ainda sem comunidade musical" : ""}.`);
+    if (cap) (cap >= 60 && cap <= 150 ? a : c).push(`Cabem ${cap} pessoas em pé${cap >= 60 && cap <= 150 ? ", no tamanho do produto" : cap > 150 ? ", maior que o nosso formato intimista" : ", pequeno para o nosso formato"}.`);
+    if (d.modelo === "sim") a.push("Topa assumir a operação local."); else if (d.modelo === "desenvolver") c.push("Topa o modelo, mas precisaria desenvolver parte da operação.");
+    if (d.publico === "sim") a.push("Vê potencial econômico com 80 a 120 pessoas."); else if (d.publico && d.publico !== "nao") c.push("Ainda não sabe se 80 a 120 pessoas pagam a conta.");
+    const freq = rotulo("frequencia", d.frequencia), ant = rotulo("antecedencia", d.antecedencia);
+    if (["4-7", "8-11", "12-18", "18+"].includes(d.frequencia)) a.push(`Quer ${String(freq).toLowerCase().replace(/\.$/, "")} por mês${["3m", "2m"].includes(d.antecedencia) ? `, com ${String(ant).toLowerCase().replace(/\.$/, "")} de antecedência` : ""}.`);
+    else if (d.frequencia) c.push(`Frequência pequena ou indefinida (${String(freq).toLowerCase().replace(/\.$/, "")}).`);
+    if (["menos"].includes(d.antecedencia)) c.push("Só consegue abrir datas com menos de um mês de antecedência.");
+    if (d.responsavel === "contratar") c.push("Ainda não tem quem toque a programação."); else if (d.responsavel) a.push(`Responsável pela implantação: ${String(rotulo("responsavel", d.responsavel)).toLowerCase().replace(/\.$/, "")}.`);
+    if (!arr("recursos").includes("som") && !arr("recursos").includes("forn_som")) c.push("Não tem som próprio nem fornecedor.");
+    const com = arr("comunidade").filter((x) => x !== "nenhuma");
+    if (com.length >= 2) a.push("Já tem comunidade própria para mobilizar."); else if (arr("comunidade").includes("nenhuma")) c.push("Ainda não tem comunidade organizada.");
+    if (d.implantacao === "resultado") c.push("Precisa que os primeiros eventos já deem lucro.");
+    if (r.naRede) a.push("Fica numa cidade onde o Tranquilo já está.");
+    for (const x of r.alertas || []) c.unshift(x);
+    const k = CLASSE[r.faixa];
+    return { classe: k.nome, resumo: k.frase, aFavor: a, atencao: c, texto: `${k.nome}. ${k.frase}${a.length ? " A favor: " + a.join(" ") : ""}${c.length ? " Atenção: " + c.join(" ") : ""}` };
+  }
+
+  g.TQCandidatura = { Q, DIAS, CIDADES_REDE, CLASSE, pontuar, parecer, faltando, rotulo, cidadeDe };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -53,10 +53,10 @@ const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok
     const ir = (k) => q.evaluate((k) => { const a = TQConta.areaDe(k); if (a) { S.sub = S.sub || {}; S.sub[a] = k; S.aba = a; } else S.aba = k; render(); }, k);
     await entrar('gui'); await ir('candidatas'); await q.waitForSelector('details[data-dobra^="cand:"]', { timeout: 6000 });
     const t = await q.textContent('#app');
-    ok(/Fila \(A e B\) · 1/.test(t) && /Café Sim Teste/.test(t) && /A · \d+/.test(await q.textContent('details[data-dobra^="cand:"] summary')), 'Gui: a candidata A está na fila, com a nota');
+    ok(/Fila · 1/.test(t) && /Café Sim Teste/.test(t) && /Muito potencial/.test(await q.textContent('details[data-dobra^="cand:"] summary')) && !/· 100/.test(t), 'Gui: a candidata está na fila como "Muito potencial", sem número');
     await q.click('details[data-dobra^="cand:"] summary'); await q.waitForTimeout(200);
-    ok(/Por que essa nota/.test(await q.textContent('#app')) && /origem: instagram · sp/.test(await q.textContent('#app')), 'Gui: vê por que a nota e de onde veio');
-    ok(/Recebemos o seu interesse/.test(decodeURIComponent(await q.$eval('details[data-dobra^="cand:"] a[href*="wa.me/5511988887777"]', (a) => a.href))), 'Gui: WhatsApp com a mensagem pronta');
+    ok(/Parecer: Vale a atenção do Gui agora/.test(await q.textContent('#app')) && /Topa assumir a operação local/.test(await q.textContent('#app')) && /origem: instagram · sp/.test(await q.textContent('#app')), 'Gui: lê o parecer em palavras e de onde veio');
+    ok(/documento de como funciona a parceria/.test(decodeURIComponent(await q.$eval('details[data-dobra^="cand:"] a[href*="wa.me/5511988887777"]', (a) => a.href))), 'Gui: WhatsApp pronto, já com o envio do documento da parceria');
     await q.selectOption('[data-cand-status]', 'conversa'); await q.waitForTimeout(700);
     ok(/Em conversa/.test(await q.textContent('details[data-dobra^="cand:"] summary')), 'Gui: muda o status para "Em conversa"');
     await q.click('details[data-dobra="cand-links"] summary'); await q.waitForTimeout(150);

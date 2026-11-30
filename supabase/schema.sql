@@ -3773,3 +3773,22 @@ revoke all on function enviar_candidatura(jsonb, jsonb) from public;
 grant execute on function enviar_candidatura(jsonb, jsonb) to anon, authenticated;
 revoke all on function pontuar_candidatura(jsonb) from public, anon;
 grant execute on function pontuar_candidatura(jsonb) to authenticated;
+
+-- =====================================================================
+-- v39: candidatas no Notion e parecer por IA (pedido do Thales, 30/11/2026). O processo scripts/sincronizar-candidatas.mjs
+-- cria a página de cada inscrição na base "Candidatas — Seja uma casa parceira" do Notion e guarda aqui o link e, se houver
+-- chave de IA, o parecer escrito por ela. Idempotente.
+-- =====================================================================
+alter table candidaturas_casas add column if not exists notion_page text;
+alter table candidaturas_casas add column if not exists notion_em timestamptz;
+alter table candidaturas_casas add column if not exists parecer_ia text check (parecer_ia is null or length(parecer_ia) <= 3000);
+create or replace function proteger_candidatura() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  new.id := old.id; new.criado_em := old.criado_em; new.dados := old.dados; new.origem := old.origem; new.cidade := old.cidade;
+  new.score := old.score; new.faixa := old.faixa; new.motivos := old.motivos; new.alertas := old.alertas;
+  -- Link do Notion e parecer da IA: só o processo do servidor grava (sem usuário logado).
+  if auth.uid() is not null then new.notion_page := old.notion_page; new.notion_em := old.notion_em; new.parecer_ia := old.parecer_ia;
+    new.atualizado_por := auth.uid(); new.atualizado_em := now(); end if;
+  return new;
+end $$;
