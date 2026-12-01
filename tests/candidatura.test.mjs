@@ -14,7 +14,7 @@ await db.exec(readFileSync(new URL('../supabase/schema.sql', import.meta.url), '
 const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALHA') + ' ' + m); if (!c) process.exitCode = 1; };
 const tenta = async (fn) => { try { await fn(); return null; } catch (e) { return e.message; } };
 
-const base = { nome_espaco: 'Café Teste', cidade_uf: 'Santo André/SP', nome: 'Ana', funcao: 'Dona', whatsapp: '11 98888-7777', privacidade: 'sim' };
+const base = { nome_espaco: 'Café Teste', cidade_uf: 'Santo André/SP', nome: 'Ana', funcao: 'Dona', whatsapp: '11 98888-7777', email: 'Ana@Cafe.com', privacidade: 'sim' };
 const casos = [
   { ...base, tipo: 'cafe_bar', capacidade: '90', modelo: 'sim', publico: 'sim', recursos: ['som', 'mobiliario', 'experiencia'], responsavel: 'proprietario', equipe: ['social'], frequencia: '4-7', antecedencia: '2m', implantacao: 'progressivo', comunidade: ['frequentadores', 'whatsapp', 'redes'] },
   { ...base, cidade_uf: 'Maringá/PR', tipo: 'eventos', capacidade: '400', modelo: 'desenvolver', publico: 'avaliar', recursos: ['nenhum'], responsavel: 'contratar', frequencia: '1-3', antecedencia: 'menos', implantacao: 'resultado', comunidade: ['nenhuma'] },
@@ -29,6 +29,7 @@ for (const [i, d] of casos.entries()) {
 ok(C.pontuar(casos[0]).faixa === 'A' && C.pontuar(casos[1]).faixa === 'C', 'café engajado na rede = A; espaço grande sem estrutura = C');
 ok(C.pontuar(casos[2]).faixa === 'C' && C.pontuar(casos[3]).faixa === 'C', 'eliminatórias: "não é o modelo" e "preciso de público maior" vão para C');
 ok(C.faltando({ ...base, tipo: 'cafe_bar', modelo: 'nao' }).length === 0, 'quem não quer o modelo envia sem responder o resto');
+ok(C.faltando({ ...base, email: '', tipo: 'cafe_bar', modelo: 'nao' }).includes('Seu e-mail') && C.faltando({ ...base, email: 'ana@', tipo: 'cafe_bar', modelo: 'nao' }).includes('E-mail válido'), 'e-mail é pedido e precisa ser válido');
 ok(C.faltando({ ...base, tipo: 'cafe_bar', modelo: 'sim' }).includes('Capacidade em pé'), 'quem quer o modelo precisa da capacidade e do resto');
 
 await db.exec(`set role anon`);
@@ -39,5 +40,6 @@ ok(/privacidade/.test(await tenta(() => q(`select enviar_candidatura($1)`, [{ ..
 ok(/Preencha/.test(await tenta(() => q(`select enviar_candidatura($1)`, [{ privacidade: 'sim' }])) || ''), 'faltando o mínimo, não envia');
 ok(!!(await tenta(() => q(`select * from candidaturas_casas`))), 'sem conta não lê a fila');
 await db.exec(`reset role`);
-const linha = (await q(`select faixa, score, origem from candidaturas_casas`)).rows[0];
+const linha = (await q(`select faixa, score, origem, dados from candidaturas_casas`)).rows[0];
+ok(linha.dados.email === 'ana@cafe.com', 'o e-mail é gravado em minúsculas, para o convite');
 ok(linha.faixa === 'A' && linha.origem.utm_source === 'instagram', `gravou com nota e origem (${linha.score} ${linha.faixa}, ${linha.origem.utm_source})`);

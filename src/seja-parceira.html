@@ -80,7 +80,7 @@ details.sobre[open] summary::after{transform:rotate(-135deg);margin-top:4px}
 .q>.rot small{font-weight:400;color:var(--ink-3);font-size:14px}
 .ajuda{color:var(--ink-3);font-size:15px;margin:0 0 10px;line-height:1.5}
 .q>.rot+.ops,.q>.rot+input,.q>.rot+textarea{margin-top:10px}
-input[type=text],input[type=tel],input[type=number],textarea{width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line-2);border-radius:12px;padding:13px 14px;transition:border-color .15s,box-shadow .15s}
+input[type=text],input[type=tel],input[type=email],input[type=number],textarea{width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line-2);border-radius:12px;padding:13px 14px;transition:border-color .15s,box-shadow .15s}
 input::placeholder,textarea::placeholder{color:#8a909b}
 input:focus,textarea:focus{outline:none;border-color:var(--city);box-shadow:0 0 0 3px var(--city-soft)}
 input[type=number]{max-width:200px}
@@ -116,7 +116,7 @@ textarea{min-height:120px;resize:vertical}
 
 /* Campo que falta */
 .q.falta .rot{color:var(--erro)}
-.q.falta input[type=text],.q.falta input[type=tel],.q.falta input[type=number]{border-color:var(--erro)}
+.q.falta input[type=text],.q.falta input[type=tel],.q.falta input[type=email],.q.falta input[type=number]{border-color:var(--erro)}
 .q.falta .op:not(:has(input:checked)){border-color:rgba(255,138,122,.45)}
 .msg-falta{color:var(--erro);font-size:13px;font-weight:500;margin:8px 0 0}
 
@@ -202,6 +202,7 @@ button:active{transform:scale(.98)}
     <div class="q"><label class="rot" for="c-nome">Seu nome</label><input id="c-nome" type="text" name="nome" maxlength="120" autocomplete="name"></div>
     <div class="q"><label class="rot" for="c-funcao">Sua função no estabelecimento</label><input id="c-funcao" type="text" name="funcao" maxlength="120" placeholder="Ex.: proprietária, gerente"></div>
     <div class="q"><label class="rot" for="c-whatsapp">WhatsApp com DDD</label><input id="c-whatsapp" type="tel" name="whatsapp" maxlength="30" inputmode="tel" autocomplete="tel" placeholder="(11) 98888-7777"></div>
+    <div class="q"><label class="rot" for="c-email">Seu e-mail</label><input id="c-email" type="email" name="email" maxlength="200" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="nome@seuespaco.com.br"></div>
   </section>
 
   <!-- 3 -->
@@ -323,14 +324,14 @@ button:active{transform:scale(.98)}
   const naoModelo = () => ler().modelo === "nao";
   const ativos = () => passos.filter((p) => !(naoModelo() && p.hasAttribute("data-so-sim")));
   // O que cada etapa exige (os nomes vêm de C.faltando, a mesma validação do banco).
-  const CAMPO = { "Nome do espaço": "nome_espaco", "Cidade e estado": "cidade_uf", "Seu nome": "nome", "Sua função": "funcao", "WhatsApp": "whatsapp", "WhatsApp com DDD": "whatsapp",
+  const CAMPO = { "Nome do espaço": "nome_espaco", "Cidade e estado": "cidade_uf", "Seu nome": "nome", "Sua função": "funcao", "WhatsApp": "whatsapp", "WhatsApp com DDD": "whatsapp", "Seu e-mail": "email", "E-mail válido": "email",
     "Tipo de negócio": "tipo", "Qual é o tipo de negócio": "tipo_outro", "Modelo de parceria": "modelo", "Capacidade em pé": "capacidade", "Potencial com 80 a 120 pessoas": "publico",
     "Frequência mensal": "frequencia", "Antecedência": "antecedencia", "Período de implantação": "implantacao", "No máximo 3 motivações": "motivacao" };
   const passoDe = (campo) => passos.find((p) => p.querySelector(`[name="${campo}"]`));
   const limparFaltas = () => { f.querySelectorAll(".q.falta").forEach((q) => q.classList.remove("falta")); f.querySelectorAll(".msg-falta").forEach((m) => m.remove()); };
   const marcarFaltas = (rotulos) => { let primeiro = null;
     for (const r of rotulos) { const campo = CAMPO[r]; const el = campo && f.querySelector(`[name="${campo}"]`); const q = el?.closest(".q"); if (!q) continue;
-      q.classList.add("falta"); if (!q.querySelector(".msg-falta")) q.insertAdjacentHTML("beforeend", `<p class="msg-falta">${r === "WhatsApp com DDD" ? "Inclua o DDD." : "Responda para continuar."}</p>`);
+      q.classList.add("falta"); if (!q.querySelector(".msg-falta")) q.insertAdjacentHTML("beforeend", `<p class="msg-falta">${r === "WhatsApp com DDD" ? "Inclua o DDD." : r === "E-mail válido" ? "Confira o e-mail (ex.: nome@gmail.com)." : "Responda para continuar."}</p>`);
       primeiro ||= el; }
     return primeiro; };
   const faltaNoPasso = (p) => C.faltando(ler()).filter((r) => { const c = CAMPO[r]; return c && passoDe(c) === p; });
@@ -371,9 +372,9 @@ button:active{transform:scale(.98)}
     mostrar(ativos().indexOf(passos.find((p) => !p.hidden)), false);
   };
   f.addEventListener("change", atualizar);
-  f.addEventListener("input", (e) => { if (e.target.matches("input[type=text],input[type=tel],input[type=number],textarea")) { limparRespondidas(); clearTimeout(f._t); f._t = setTimeout(() => guardar({ d: ler(), passo: atual }), 400); } });
+  f.addEventListener("input", (e) => { if (e.target.matches("input[type=text],input[type=tel],input[type=email],input[type=number],textarea")) { limparRespondidas(); clearTimeout(f._t); f._t = setTimeout(() => guardar({ d: ler(), passo: atual }), 400); } });
   // Enter num campo de texto avança em vez de enviar.
-  f.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("input[type=text],input[type=tel],input[type=number]")) { e.preventDefault(); if (!$("avancar").hidden) $("avancar").click(); } });
+  f.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("input[type=text],input[type=tel],input[type=email],input[type=number]")) { e.preventDefault(); if (!$("avancar").hidden) $("avancar").click(); } });
 
   $("avancar").addEventListener("click", () => {
     const p = ativos()[atual], falta = faltaNoPasso(p); limparFaltas();
@@ -390,7 +391,7 @@ button:active{transform:scale(.98)}
 
   f.addEventListener("submit", async (ev) => {
     ev.preventDefault(); const erro = $("erro"), bt = $("enviar"), d = ler(); limparFaltas();
-    if (d.modelo === "nao") for (const k of Object.keys(d)) if (!["nome_espaco", "cidade_uf", "instagram", "nome", "funcao", "whatsapp", "tipo", "tipo_outro", "capacidade", "modelo", "privacidade"].includes(k)) delete d[k];
+    if (d.modelo === "nao") for (const k of Object.keys(d)) if (!["nome_espaco", "cidade_uf", "instagram", "nome", "funcao", "whatsapp", "email", "tipo", "tipo_outro", "capacidade", "modelo", "privacidade"].includes(k)) delete d[k];
     const falta = C.faltando(d);
     if (falta.length) { const p = passoDe(CAMPO[falta[0]]); if (p) mostrar(ativos().indexOf(p)); erro.textContent = "Falta: " + falta.join(", ") + "."; marcarFaltas(falta)?.focus(); return; }
     if (d.privacidade !== "sim") { erro.textContent = "Para enviar, marque que concorda com o aviso de privacidade."; f.querySelector('[name="privacidade"]').focus(); return; }

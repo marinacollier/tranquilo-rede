@@ -46,6 +46,10 @@
       ["menores", "Menores de idade", "opcao", [["permite", "Permite"], ["responsavel", "Permite com responsável legal"], ["nao", "Não permite"]]],
       ["complemento", "Complemento e ponto de referência", "texto"],
       ["como_chegar", "Como chegar", "texto"],
+      // Vindos da inscrição "Seja uma casa parceira" (01/12/2026): a casa não preenche de novo o que já contou.
+      ["dono_nome", "Responsável pela casa (nome)", "texto"],
+      ["whatsapp", "WhatsApp do responsável", "texto"],
+      ["dono_email", "E-mail do responsável", "texto"],
     ],
   };
   const todos = (tipo) => [...CAMPOS[tipo], ...EXTRAS[tipo]];

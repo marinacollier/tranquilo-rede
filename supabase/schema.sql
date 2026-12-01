@@ -3821,7 +3821,7 @@ language plpgsql security definer set search_path = public as $$
 declare wa text; r jsonb; novo uuid; k text; lim int; v jsonb; limpo jsonb := '{}'; orig jsonb := '{}';
   -- campo: tamanho máximo (os mesmos maxlength de src/seja-parceira.html; as escolhas únicas guardam só o valor curto)
   textos constant jsonb := '{"nome_espaco": 160, "cidade_uf": 120, "instagram": 200, "tipo_outro": 160, "nome": 120, "funcao": 120,
-    "whatsapp": 30, "capacidade": 10, "comunidade_tamanho": 300, "mensagem": 2000, "privacidade": 5, "tipo": 40, "modelo": 40,
+    "whatsapp": 30, "email": 200, "capacidade": 10, "comunidade_tamanho": 300, "mensagem": 2000, "privacidade": 5, "tipo": 40, "modelo": 40,
     "publico": 40, "responsavel": 40, "frequencia": 40, "antecedencia": 40, "implantacao": 40}';
   listas constant text[] := array['recursos', 'equipe', 'dias_fortes', 'dias_interesse', 'comunidade', 'motivacao'];
   chaves_origem constant text[] := array['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'ref', 'canal', 'cidade', 'referrer'];
@@ -3846,6 +3846,11 @@ begin
     raise exception 'Preencha nome do espaço, cidade, seu nome, WhatsApp com DDD, tipo de negócio e o modelo de parceria.';
   end if;
   if d ->> 'privacidade' is distinct from 'sim' then raise exception 'Para enviar, aceite o aviso de privacidade.'; end if;
+  -- E-mail (01/12/2026): vai com a casa para o convite do portal; guardado em minúsculas e com formato conferido.
+  if d ? 'email' then
+    if (d ->> 'email') !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]{2,}$' then raise exception 'Confira o e-mail.'; end if;
+    d := jsonb_set(d, '{email}', to_jsonb(lower(d ->> 'email')));
+  end if;
   if exists (select 1 from candidaturas_casas where regexp_replace(coalesce(dados ->> 'whatsapp', ''), '\D', '', 'g') = wa and criado_em > now() - interval '1 hour') then
     raise exception 'Recebemos uma inscrição com este WhatsApp há pouco. Se quiser corrigir algo, fale com a gente.';
   end if;

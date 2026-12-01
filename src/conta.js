@@ -4389,9 +4389,10 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
       return `<details class="card" data-dobra="cand:${esc(x.id)}"${S.dobras?.["cand:" + x.id] ? " open" : ""}><summary><span class="badge ${x.faixa === "A" ? "b-good" : x.faixa === "B" ? "b-warn" : ""}">${esc(C.CLASSE[x.faixa]?.nome || x.faixa)}</span> <b>${esc(d.nome_espaco || "")}</b> <span class="muted">· ${esc(d.cidade_uf || "")} · ${esc(R("frequencia", d.frequencia) || "")} · ${quando(x.criado_em)} · ${esc(NOME_STATUS[x.status] || x.status)}</span></summary>
         ${(x.alertas || []).length ? `<div class="alert crit" style="margin:8px 0"><b>Atenção</b>${(x.alertas || []).map(esc).join(" ")}</div>` : ""}
         ${(() => { const pa = C.parecer(d, { faixa: x.faixa, alertas: x.alertas || [], naRede: C.pontuar(d).naRede }); return `<div style="margin:8px 0"><p style="margin:0 0 4px"><b>Parecer${x.parecer_ia ? " (IA)" : ""}:</b> ${esc(x.parecer_ia || pa.resumo)}</p>${x.parecer_ia ? "" : `${pa.aFavor.length ? `<p style="font-size:14px;margin:2px 0">✓ ${pa.aFavor.map(esc).join(" ")}</p>` : ""}${pa.atencao.length ? `<p style="font-size:14px;margin:2px 0">⚠ ${pa.atencao.map(esc).join(" ")}</p>` : ""}`}</div>`; })()}
-        <p style="font-size:14px;margin:6px 0"><b>${esc(d.nome || "")}</b> (${esc(d.funcao || "")}) · origem: ${esc(origemTxt(x.origem))}</p>
+        <p style="font-size:14px;margin:6px 0"><b>${esc(d.nome || "")}</b> (${esc(d.funcao || "")}) · WhatsApp: <b>${esc(d.whatsapp || "–")}</b> · e-mail: <b>${esc(d.email || "não informado")}</b> · origem: ${esc(origemTxt(x.origem))}</p>
         <div class="tbl-wrap" style="overflow-x:auto"><table class="tbl"><tbody>${respostas.map(([r, v]) => `<tr><td style="width:28%"><b>${esc(r)}</b></td><td>${esc(String(v))}</td></tr>`).join("")}</tbody></table></div>
         <div class="barra-acoes" style="margin-top:8px"><a class="btn sm pri" href="https://wa.me/${wa}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Chamar no WhatsApp</a>
+          <button class="btn sm" data-cand-convidar="${esc(x.id)}">Convidar para o portal (ficha já preenchida)</button>
           <label style="font-size:14px">Status <select data-cand-status="${esc(x.id)}">${Object.entries(NOME_STATUS).map(([v, t]) => `<option value="${v}"${x.status === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>
           ${x.status === "fechada" ? `<button class="btn sm" data-piloto-convidar="casa|${esc(d.nome_espaco || "")}">Convidar para o portal</button>` : ""}</div>
         <label class="fcampo" style="margin-top:8px"><b>Nota interna</b><textarea data-cand-nota="${esc(x.id)}" rows="2" maxlength="2000">${esc(x.nota || "")}</textarea></label>
@@ -5082,6 +5083,18 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
     if ($("#ppEmail")) { F.nome = $("#ppNome").value.trim(); F.email = $("#ppEmail").value.trim().toLowerCase(); F.whatsapp = $("#ppWa").value.trim(); }
     return F;
   }
+  // Candidata do "Seja uma casa parceira" → convite com a Ficha já preenchida (pedido da Marina, 01/12/2026): tudo o que a
+  // casa contou na inscrição vai junto; ao entrar, ela só confere e aceita em Próximos passos.
+  function abrirConviteCandidata(x) {
+    const d = x.dados || {}, ig = String(d.instagram || "").trim(), ehSite = /^https?:|\.[a-z]{2,}(\/|$)/i.test(ig) && !/instagram\.com/i.test(ig);
+    const IDX = { dom: 0, seg: 1, ter: 2, qua: 3, qui: 4, sex: 5, sab: 6 }, dias = (Array.isArray(d.dias_interesse) ? d.dias_interesse : []).map((v) => IDX[v]).filter((v) => v != null);
+    const campos = Object.fromEntries([["nome", d.nome_espaco], ["cidade_uf", d.cidade_uf], [ehSite ? "site" : "instagram", ig], ["capacidade", Number(d.capacidade) || null],
+      ["dono_nome", d.nome], ["whatsapp", d.whatsapp], ["dono_email", d.email]].filter(([, v]) => v != null && String(v).trim() !== ""));
+    S.ppForm = { tipo: "casa", conta: null, nome: d.nome_espaco || "", dados: {}, campos, incluir: Object.keys(campos),
+      disp: [{ cidade: null, dias }], motivo: "É o que você nos contou na inscrição \"Seja uma casa parceira\". Confira e ajuste o que precisar.",
+      email: String(d.email || "").toLowerCase(), whatsapp: d.whatsapp || "", falta: [] };
+    desenharFormProposta();
+  }
   function desenharFormProposta() {
     const F = S.ppForm, P = PP(), C = P.todos(F.tipo);
     const linhaCampo = ([k, rot]) => { const agora = P.fmtValor(F.tipo, k, F.dados[k]);
@@ -5505,6 +5518,7 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
       await acao(fok, async () => { for (const it of itens) await api.marcar(evId, it, true); TQDiario.registrar("fechou_data", { papel, n: itens.length }); S.fecharPend = null; const y = scrollY; S.eq.chk = await api.checklistTodos(); render(); scrollTo(0, y); }, { ok: `Data fechada: ${itens.length} ${itens.length === 1 ? "passo marcado" : "passos marcados"} como feito.` });
       return;
     }
+    const ccv = t.closest("[data-cand-convidar]"); if (ccv) { const x = (S.cand || []).find((c) => c.id === ccv.dataset.candConvidar); if (x) abrirConviteCandidata(x); return; }
     const csn = t.closest("[data-cand-salvar-nota]"); if (csn) { const id = csn.dataset.candSalvarNota, nota = document.querySelector(`[data-cand-nota="${id}"]`)?.value || ""; await acao(csn, async () => { await api.atualizarCandidatura(id, { nota }); S.cand = undefined; }, { ok: "Nota salva." }); render(); return; }
     const pil = t.closest("[data-piloto]"); if (pil) { const n = pil.dataset.piloto, xs = lerPiloto().filter((x) => x !== n); if (pil.checked) xs.push(n); gravarPiloto(xs); render(); return; }
     const pcv = t.closest("[data-piloto-convidar]"); if (pcv) { const [tipo, ...nm] = pcv.dataset.pilotoConvidar.split("|"); S.convTipo = tipo; S.convPre = { nome: nm.join("|") }; S.convRasc = null; irPara("convites"); render(); scrollTo(0, 0); return; }

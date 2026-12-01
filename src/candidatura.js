@@ -88,7 +88,8 @@
   /** O que falta para enviar (obrigatórias), na ordem do formulário. */
   function faltando(d = {}) {
     const f = [], vazio = (v) => v == null || String(v).trim() === "" || (Array.isArray(v) && !v.length);
-    for (const [k, r] of [["nome_espaco", "Nome do espaço"], ["cidade_uf", "Cidade e estado"], ["nome", "Seu nome"], ["funcao", "Sua função"], ["whatsapp", "WhatsApp"], ["tipo", "Tipo de negócio"], ["modelo", "Modelo de parceria"]]) if (vazio(d[k])) f.push(r);
+    for (const [k, r] of [["nome_espaco", "Nome do espaço"], ["cidade_uf", "Cidade e estado"], ["nome", "Seu nome"], ["funcao", "Sua função"], ["whatsapp", "WhatsApp"], ["email", "Seu e-mail"], ["tipo", "Tipo de negócio"], ["modelo", "Modelo de parceria"]]) if (vazio(d[k])) f.push(r);
+    if (d.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(d.email).trim())) f.push("E-mail válido");
     if (d.modelo === "nao") return f;   // quem não quer o modelo termina aqui
     for (const [k, r] of [["capacidade", "Capacidade em pé"], ["publico", "Potencial com 80 a 120 pessoas"], ["frequencia", "Frequência mensal"], ["antecedencia", "Antecedência"], ["implantacao", "Período de implantação"]]) if (vazio(d[k])) f.push(r);
     if (d.whatsapp && String(d.whatsapp).replace(/\D/g, "").length < 10) f.push("WhatsApp com DDD");

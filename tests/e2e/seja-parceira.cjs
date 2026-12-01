@@ -25,7 +25,7 @@ const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok
     await p.fill('[name="nome_espaco"]', 'Café Sim Teste'); await p.fill('[name="cidade_uf"]', 'Santo André/SP'); await p.check('input[name="tipo"][value="cafe_bar"]');
     ok(!(await p.$('.q.falta input[name="nome_espaco"]')), 'o aviso some assim que a pessoa responde');
     await seguir();
-    await p.fill('[name="nome"]', 'Ana Souza'); await p.fill('[name="funcao"]', 'Proprietária'); await p.fill('[name="whatsapp"]', '11 9888');
+    await p.fill('[name="nome"]', 'Ana Souza'); await p.fill('[name="funcao"]', 'Proprietária'); await p.fill('[name="email"]', 'Ana@CafeSim.com'); await p.fill('[name="whatsapp"]', '11 9888');
     await seguir(); ok(/DDD/.test(await p.textContent('#erro')), 'WhatsApp curto demais: pede o DDD');
     await p.fill('[name="whatsapp"]', '11 98888-7777'); await seguir();
     // "Não é o modelo": as etapas de detalhe somem e sobra só confirmar a privacidade.
@@ -73,6 +73,11 @@ const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok
     await q.click('details[data-dobra^="cand:"] summary'); await q.waitForTimeout(200);
     ok(/Parecer: Vale a atenção do Gui agora/.test(await q.textContent('#app')) && /Topa assumir a operação local/.test(await q.textContent('#app')) && /origem: instagram · sp/.test(await q.textContent('#app')), 'Gui: lê o parecer em palavras e de onde veio');
     ok(/documento de como funciona a parceria/.test(decodeURIComponent(await q.$eval('details[data-dobra^="cand:"] a[href*="wa.me/5511988887777"]', (a) => a.href))), 'Gui: WhatsApp pronto, já com o envio do documento da parceria');
+    ok(/WhatsApp: 11 98888-7777/.test(await q.textContent('#app')) && /e-mail: ana@cafesim\.com/i.test(await q.textContent('#app')), 'Gui: vê o WhatsApp e o e-mail da casa');
+    await q.click('[data-cand-convidar]'); await q.waitForSelector('#ppForm', { timeout: 5000 });
+    const pp = await q.evaluate(() => ({ email: document.getElementById('ppEmail')?.value, nome: document.getElementById('ppNome')?.value, cap: document.querySelector('[data-pp-campo="capacidade"]')?.value, resp: document.querySelector('[data-pp-campo="dono_nome"]')?.value, zap: document.querySelector('[data-pp-campo="whatsapp"]')?.value, qui: document.querySelector('[data-pp-dia="0|4"]')?.checked }));
+    ok(pp.nome === 'Café Sim Teste' && /ana@cafesim\.com/i.test(pp.email || '') && pp.cap === '90' && pp.resp === 'Ana Souza' && pp.zap === '11 98888-7777' && pp.qui === true, `Gui: convite abre com a ficha já preenchida pela inscrição (${JSON.stringify(pp)})`);
+    await q.evaluate(() => document.getElementById('dlg')?.close());
     await q.selectOption('[data-cand-status]', 'conversa'); await q.waitForTimeout(700);
     ok(/Em conversa/.test(await q.textContent('details[data-dobra^="cand:"] summary')), 'Gui: muda o status para "Em conversa"');
     await q.click('details[data-dobra="cand-links"] summary'); await q.waitForTimeout(150);
