@@ -4,7 +4,7 @@
 //   MODO=apagar  apaga tudo isso numa transação só (ou vai tudo, ou nada).
 // O que conta como teste: nome com "TESTE", "(teste)" ou "teste-e2e" nos campos de nome/título; inscrições do
 // "Seja parceira" de teste; contas com e-mail de teste (.invalid, teste-e2e, casa.teste@, artista.teste@).
-// Contas de demonstração (casa/artista com e-mail "+") também saem, com tudo o que foi criado para elas.
+// Datas criadas no portal saem quando indicadas em DATAS ("AAAA-MM-DD|Casa"), com os contratos delas.
 // Contas reais NUNCA são apagadas pelo nome: as que têm "teste" no nome só aparecem na lista, para a Marina decidir.
 // Diários de uso e históricos (diario, diario_servidor, auditoria) ficam: são registro, não dado da operação.
 import { readFile } from 'node:fs/promises';
@@ -44,9 +44,8 @@ if (cand[0].n) alvos.push({ t: 'candidaturas_casas', onde: `dados->>'nome_espaco
 // 2. Contas com e-mail de teste (apagadas) e contas com "teste" no nome (só listadas).
 const CONTA_TESTE = `(u.email ~* '(\\.invalid$|teste-e2e|^casa\\.teste@|^artista\\.teste@|^verificacao-)')`;
 const contas = await sql(`select count(*)::int n, array_agg(coalesce(p.tipo::text, '?')) tipos from auth.users u left join public.perfis p on p.id = u.id where ${CONTA_TESTE}`);
-// 2b. Contas de DEMONSTRAÇÃO (01/12/2026): casa ou artista criada com e-mail apelido "+" (ex.: o demo-real de 18/11, Café
-// Maritaka e Analu Sampaio com e-mails da Marina). Saem com a Ficha, a inscrição, a disponibilidade, a equipe da casa,
-// os contratos e as datas criadas para elas. Contas reais de casas e artistas não usam e-mail com "+".
+// 2b. Contas de casa/artista com e-mail apelido "+" (ex.: Café Maritaka e Analu Sampaio, 18/11): só listadas. A casa e a
+// artista existem (Marina, 01/12/2026: "a casa existe e a artista também"), então as contas ficam.
 const DEMO = `(u.email like '%+%@%' and p.tipo in ('casa', 'artista'))`;
 const demos = await sql(`select p.tipo, p.nome, (select count(*) from public.datas_portal d where d.casa_id in (select c.id from public.cadastros_casas c where c.user_id = p.id) or d.criado_por = p.id)::int datas,
   (select count(*) from public.contratos c where c.user_id = p.id)::int contratos from auth.users u join public.perfis p on p.id = u.id where ${DEMO}`);
@@ -55,25 +54,29 @@ const soNome = await sql(`select coalesce(p.tipo::text, '?') tipo, p.nome from p
 console.log(`Produção (${MODO === 'ver' ? 'só olhando' : 'APAGANDO'}):`);
 for (const a of alvos) console.log(`- ${a.rot}: ${a.n} · ex.: ${(a.ex || []).map(curto).join(' | ')}`);
 console.log(`- contas com e-mail de teste: ${contas[0].n}${contas[0].n ? ` (${[...new Set(contas[0].tipos)].join(', ')})` : ''}`);
-for (const x of demos) console.log(`- conta de demonstração (e-mail com +): ${x.tipo} · ${curto(x.nome)} · ${x.datas} data(s) · ${x.contratos} contrato(s)`);
+for (const x of demos) console.log(`- (fica) conta com e-mail +: ${x.tipo} · ${curto(x.nome)} · ${x.datas} data(s) · ${x.contratos} contrato(s)`);
+// 2c. Datas criadas no portal: todas listadas; as indicadas em DATAS ("AAAA-MM-DD|Nome da casa", separadas por ";") saem
+// com os contratos ligados a elas. Ex.: DATAS="2026-12-05|Café Maritaka".
+const dps = await sql(`select id, dia::text dia, casa_nome, produto, status, to_char(criado_em at time zone 'America/Sao_Paulo', 'DD/MM HH24:MI') criado from public.datas_portal order by dia`);
+console.log(`Datas criadas no portal (${dps.length}):`);
+for (const x of dps) console.log(`  · ${x.dia} · ${curto(x.casa_nome)} · ${x.produto} · ${x.status || 'ativa'} · criada ${x.criado}`);
+const pedidas = String(process.env.DATAS || '').split(';').map((x) => x.split('|').map((y) => y.trim())).filter(([d, c]) => /^\d{4}-\d{2}-\d{2}$/.test(d || '') && c);
+const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const fakes = dps.filter((x) => pedidas.some(([d, c]) => x.dia === d && norm(x.casa_nome) === norm(c)));
+for (const [d, c] of pedidas) if (!fakes.some((x) => x.dia === d && norm(x.casa_nome) === norm(c))) console.log(`- AVISO data pedida não encontrada: ${d} · ${curto(c)}`);
+for (const x of fakes) console.log(`- data a apagar: ${x.dia} · ${curto(x.casa_nome)} · ${x.produto}`);
 for (const x of soNome) console.log(`- ATENÇÃO conta com "teste" no nome (NÃO apago, decida): ${x.tipo} · ${curto(x.nome)}`);
-if (!alvos.length && !contas[0].n && !demos.length) { console.log('Nada de teste na produção.'); process.exit(0); }
+if (!alvos.length && !contas[0].n && !fakes.length) { console.log('Nada de teste na produção.'); process.exit(0); }
 if (MODO === 'ver') { console.log('Para apagar, rode de novo com modo = apagar.'); process.exit(0); }
 
 // 3. Apaga tudo numa transação.
 const corpo = ['begin;', "select set_config('tq.sistema', '1', true);",
   ...alvos.map((a) => `delete from public.${a.t} where ${a.onde};`),
-  `create temp table demo_ids on commit drop as select u.id, p.nome from auth.users u join public.perfis p on p.id = u.id where ${DEMO};`,
-  'delete from public.contratos where user_id in (select id from demo_ids);',
-  'delete from public.datas_portal where criado_por in (select id from demo_ids) or casa_id in (select c.id from public.cadastros_casas c where c.user_id in (select id from demo_ids));',
-  'delete from public.disponibilidade_semanal where user_id in (select id from demo_ids) or casa_ref in (select nome from demo_ids);',
-  'delete from public.equipe_casa where casa_ref in (select nome from demo_ids);',
-  'delete from public.inscricoes_artistas where user_id in (select id from demo_ids);',
-  'delete from public.cadastros_casas where user_id in (select id from demo_ids);',
-  'delete from auth.users where id in (select id from demo_ids);',
+  ...(fakes.length ? [`delete from public.contratos where evento_id in (${fakes.map((x) => `'p:${x.id}'`).join(',')});`,
+    `delete from public.datas_portal where id in (${fakes.map((x) => `'${x.id}'`).join(',')});`] : []),
   `delete from auth.users u where ${CONTA_TESTE};`, 'commit;'].join('\n');
 try { await sql(corpo); } catch (e) { console.error(`::error::Nada foi apagado (a transação voltou): ${e.message}`); process.exit(1); }
 const depois = await sql(`select (select count(*) from public.candidaturas_casas where dados->>'nome_espaco' ~* '${RE}' or origem->>'utm_source' ~* '^teste')::int cand,
   (select count(*) from auth.users u where ${CONTA_TESTE})::int contas,
-  (select count(*) from auth.users u join public.perfis p on p.id = u.id where ${DEMO})::int demos`);
-console.log(`OK apagado. Restam: inscrições de teste ${depois[0].cand}, contas de teste ${depois[0].contas}, contas de demonstração ${depois[0].demos}.`);
+  (select count(*) from public.datas_portal where id in (${fakes.length ? fakes.map((x) => `'${x.id}'`).join(',') : 'null'}))::int datas`);
+console.log(`OK apagado. Restam: inscrições de teste ${depois[0].cand}, contas de teste ${depois[0].contas}, datas pedidas que restam ${depois[0].datas}.`);

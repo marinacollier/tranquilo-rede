@@ -9,6 +9,9 @@ on:
         type: choice
         options: [ver, apagar]
         default: ver
+      datas:
+        description: 'Datas fake para apagar, ex.: 2026-12-05|Café Maritaka (várias separadas por ;)'
+        required: false
 
 permissions:
   contents: read
@@ -25,3 +28,4 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           MODO: ${{ inputs.modo }}
+          DATAS: ${{ inputs.datas }}
