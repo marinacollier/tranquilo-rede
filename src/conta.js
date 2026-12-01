@@ -207,7 +207,7 @@ const TQConta = (() => {
       async meuHistorico(tipo) {
         const h = hubDemo(), u = db.sessao, eqp = ["equipe", "adm"].includes(tipo), tri = Object.entries(db.tri || {});
         const base = { campanhas: h.campanhas || [], campItens: h.itens || [], campHist: eqp ? db.campHist || [] : [], campFeitos: db.campFeitos || [], sem: (db.sem || []).filter((x) => x.atualizado_por === u), diario: [] };
-        if (eqp) return { ...base, versoes: h.versoes || [], materiais: h.materiais || [], trilhas: tri.map(([k, t]) => ({ casa_ref: k, criado_por: t.criado_por, criado_em: t.criado_em })),
+        if (eqp) return { ...base, versoes: h.versoes || [], materiais: (h.materiais || []).filter((m) => m.ativo !== false), trilhas: tri.map(([k, t]) => ({ casa_ref: k, criado_por: t.criado_por, criado_em: t.criado_em })),
           marcos: tri.flatMap(([k, t]) => Object.entries(t.marcos || {}).map(([etapa, em]) => ({ casa_ref: k, etapa, feito_em: em, feito_por: t.por?.[etapa] || null }))) };
         if (tipo === "casa") return { ...base, disp: (db.disp || []).filter((x) => x.atualizado_por === u), eqc: (db.eqc || []).filter((x) => x.criado_por === u) };
         return { ...base, dispA: (db.dispA || []).filter((x) => x.user_id === u) };
@@ -270,7 +270,7 @@ const TQConta = (() => {
         const h = hubDemo(), minhas = (db.ciencias || []).filter((c) => c.user_id === db.sessao);
         const vig = (h.materiais || []).map((m) => (h.versoes || []).filter((v) => v.material_id === m.id).sort((a, b) => b.publicada_em.localeCompare(a.publicada_em))[0]).filter(Boolean);
         const versoes = [...(h.versoes || [])].sort((a, b) => b.publicada_em.localeCompare(a.publicada_em));   // como no banco: mais recente primeiro
-        return { materiais: h.materiais || [], versoes, minhas, todas: db.ciencias || [],
+        return { materiais: (h.materiais || []).filter((m) => m.ativo !== false), versoes, minhas, todas: db.ciencias || [],
           pendentes: vig.filter((v) => v.exige_ciencia && !minhas.some((c) => c.versao_id === v.id)).map((v) => ({ versao_id: v.id })) };
       },
       async darCiencia(versaoId) { (db.ciencias ||= []).push({ versao_id: versaoId, user_id: db.sessao, registrada_em: agora() }); gravar(); },
@@ -303,6 +303,7 @@ const TQConta = (() => {
         }
         h.itens.sort((a, b) => a.dia.localeCompare(b.dia)); localStorage.setItem("tq-demo-hub", JSON.stringify(h)); return c.id;
       },
+      async apagarMaterial(mid) { exigeEquipe(); const h = hubDemo(); const x = (h.materiais || []).find((m) => m.id === mid); if (x) x.ativo = false; localStorage.setItem("tq-demo-hub", JSON.stringify(h)); },
       async novoMaterial(m, v) {
         exigeEquipe(); const h = hubDemo();
         if ((h.materiais || []).some((x) => x.slug === m.slug)) throw new Error("duplicate key value violates unique constraint");
@@ -775,6 +776,7 @@ const TQConta = (() => {
       },
       async darCiencia(versaoId) { ok(await sb.from("ciencias").insert({ versao_id: versaoId })); },
       async conteudoVersao(vid) { const [v] = ok(await sb.from("material_versoes").select("conteudo_html").eq("id", vid)); return v?.conteudo_html || null; },
+      async apagarMaterial(mid) { ok(await sb.from("materiais").update({ ativo: false }).eq("id", mid)); },
       // Equipe: publica um documento para abrir dentro do portal (cria o material na primeira vez) e aposenta os que ele substitui.
       async publicarDoc(d) {
         let [m] = ok(await sb.from("materiais").select("id").eq("slug", d.slug));
@@ -1268,7 +1270,7 @@ const TQConta = (() => {
     if (d.rep_pix && !VAL.pix(d.rep_pix)) add("rep_pix", "Chave Pix: use CPF, CNPJ, e-mail, celular com DDD ou a chave aleatória");
     // Mínimo de caracteres: nunca deixa seguir sem (pedido da Marina, 17/11/2026).
     for (const [k, nome, min] of MINIMOS) { const n = String(d[k] ?? "").trim().length; if (n && n < min) add(k, `${nome} precisa de pelo menos ${min} caracteres (agora tem ${n})`); }
-    for (const [k, nome] of [["ouvintes_mensais", "Ouvintes mensais"], ["seguidores_instagram", "Seguidores"], ["integrantes", "Integrantes"], ["cache_minimo", "Cachê mínimo"], ["capacidade", "Capacidade em pé"], ["capacidade_sentado", "Capacidade sentada"], ["equipe_viagem", "Quantas pessoas viajam"]]) {
+    for (const [k, nome] of [["ouvintes_mensais", "Ouvintes mensais"], ["seguidores_instagram", "Seguidores"], ["integrantes", "Integrantes"], ["capacidade", "Capacidade em pé"], ["capacidade_sentado", "Capacidade sentada"], ["equipe_viagem", "Quantas pessoas viajam"]]) {
       if (d[k] != null && d[k] !== "" && !(/^\d+$/.test(String(d[k]).trim()))) add(k, `${nome}: só números, sem sinal de menos`);
     }
     return e;
@@ -1316,7 +1318,6 @@ const TQConta = (() => {
     ]],
     ["Condições e contato", [
       ["aceita_bonus", "Topa cachê base com bônus por meta de público?", "select", [["true", "Sim"], ["false", "Prefiro cachê fixo"]], 1, "Modelo usado pelo Tranquilo: um cachê base e um bônus quando o público passa da meta da noite."],
-      ["cache_minimo", "Cachê mínimo por show (R$)", "number"],
       ["contato_producao", "Contato de produção ou empresariado", "text", null, 0, "Nome e WhatsApp ou e-mail."],
       ["whatsapp", "Seu WhatsApp", "text", null, 1],
       ["aceite", "Autorizo o Tranquilo a usar estes dados para curadoria e operação da rede.", "check", null, 1],
@@ -3161,6 +3162,9 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
       <label class="fcampo"><b>Link desta versão (opcional)</b><input id="mvUrl" type="url" placeholder="https://… (vazio = mesmo link de sempre)"></label>
       <label class="fcheck"><input type="checkbox" id="mvCie"> <span>Muda o que a casa faz: pedir "Li e estou ciente" de novo</span></label>
       <div class="barra-acoes">${comExplica(`<button class="btn pri" data-mat-versao>Publicar versão</button>`, "Todas as artistas e casas passam a ver a versão nova. Pede confirmação antes.")}</div>` : `<p class="muted">Cadastre um material primeiro.</p>`}
+      ${ops ? `<h3>Apagar material</h3><p class="muted" style="font-size:13px;margin:0 0 6px">Para quando um material foi substituído (ex.: os manuais do Descubra e do Apresenta viraram um Guia do Franqueado só). Ele some das áreas das casas e das artistas; o histórico de versões e de quem leu fica guardado.</p>
+      <div class="grid g2"><label class="fcampo"><b>Material</b><select id="maDel">${ops}</select></label></div>
+      <div class="barra-acoes"><button class="btn" data-mat-apagar>Apagar este material</button></div>` : ""}
       <h3>Material novo</h3>
       <div class="grid g2"><label class="fcampo"><b>Título</b><input id="mnTit" maxlength="160" placeholder="ex.: Função do anfitrião"></label><label class="fcampo"><b>Tipo</b><select id="mnTipo">${tipos.map((t) => `<option>${t}</option>`).join("")}</select></label></div>
       <label class="fcampo"><b>Link (Google Docs, Notion, Canva…)</b><input id="mnUrl" type="url" placeholder="https://"></label>
@@ -5698,6 +5702,13 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
         TQDiario.registrar("campanha_importada", { dias: d.itens.length });
         S.campPrevia = null; S.campAberto = true; S.hub = null; await carregarHub();
       }, { st: "#camperr", espera: "Carregando a campanha…", ok: `Campanha de ${casa} carregada: ${d.itens.length} dias.${cie ? " A casa vai ver o pedido de confirmação de leitura em Materiais." : ""}` });
+      return;
+    }
+    const mda = t.closest("[data-mat-apagar]"); if (mda) {
+      const sel = $("#maDel"), tit = sel?.selectedOptions?.[0]?.textContent || "este material"; if (!sel?.value) return;
+      if (!confirmaAqui(mda, `Apagar "${tit}"?`, "Ele some das áreas das casas e das artistas. O histórico de versões e de leitura fica guardado.", "Sim, apagar")) return;
+      S.matAberto = true;
+      await acao(mda, async () => { await api.apagarMaterial(sel.value); TQDiario.registrar("material_apagado", {}); S.hub = null; await carregarHub(); }, { st: "#materr", espera: "Apagando…", ok: `"${tit}" apagado.` });
       return;
     }
     if (t.closest("[data-mat-versao], [data-mat-novo]")) {
