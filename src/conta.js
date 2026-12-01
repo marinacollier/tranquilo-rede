@@ -421,7 +421,7 @@ const TQConta = (() => {
       },
       async autoavaliacao() { const p = eu(); if (!p) return []; const m = db.autoav || {}; return Object.keys(m).filter((u) => p.tipo === "adm" || u === p.id).map((user_id) => ({ user_id, liberado_em: m[user_id] })); },
       async liberarAutoavaliacao(uid, sim) { if (eu().tipo !== "adm") throw new Error("Só a administração libera a autoavaliação."); db.autoav ||= {}; if (sim) { if (db.usuarios[uid]?.perfil.tipo !== "equipe") throw new Error("Só para a equipe."); db.autoav[uid] = agora(); } else delete db.autoav[uid]; gravar(); },
-      async candidaturas() { const p = eu(); if (!(p?.tipo === "adm" || (p?.tipo === "equipe" && (!p.areas?.length || p.areas.includes("operacoes"))))) throw new Error("Só Operações e a administração veem as candidaturas."); return [...(db.cand || [])].sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em))); },
+      async candidaturas() { const p = eu(); if (!(p?.tipo === "adm" || (p?.tipo === "equipe" && (!p.areas?.length || p.areas.includes("operacoes") || p.areas.includes("marketing"))))) throw new Error("Só Operações, Marketing e a administração veem as candidaturas."); return [...(db.cand || [])].sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em))); },
       async atualizarCandidatura(id, mud) { const x = (db.cand || []).find((y) => y.id === id); if (!x) throw new Error("Candidatura não encontrada."); if (mud.status) x.status = mud.status; if ("nota" in mud) x.nota = mud.nota; x.atualizado_em = agora(); x.atualizado_por = db.sessao; gravar(); },
       async definirAreas(pid, areas) { if (eu().tipo !== "adm") throw new Error("Só a administração define as áreas da equipe."); const u = db.usuarios[pid]; if (u && ["equipe", "adm"].includes(u.perfil.tipo)) u.perfil.areas = areas.length ? areas : null; gravar(); },
       async definirCombinados(cid, cb) { exigeEquipe(); Object.values(db.casas).find((y) => y.id === cid).combinados = cb; gravar(); },
@@ -1034,7 +1034,7 @@ const TQConta = (() => {
     g_artistas: ["Curadoria", [["curadoria", "Curadoria"], ["base_artistas", "Base de artistas"], ["artistas", "Histórico dos artistas"]]],
     g_casas: ["Casas", [["candidatas", "Candidatas (Seja parceira)"], ["casas_cad", "Fichas das casas"], ["base_casas", "Base de casas"], ["casas", "Histórico das casas"], ["trilhas", "Treinamentos"]]],
     g_contratos: ["Contratos", [["documentos", "Contratos e documentos"]]],
-    g_campanhas: ["Campanhas", [["campanhas", "Campanhas"], ["demanda", "Demanda"]]],
+    g_campanhas: ["Campanhas", [["campanhas", "Campanhas"], ["candidatas", "Candidatas (Seja parceira)"], ["demanda", "Demanda"]]],
     g_adm: ["Administração", [["estrategia", "O que está dando certo"], ["pessoas", "Pessoas"], ["prontidao", "Prontidão"], ["relatos", "Relatos"], ["piloto", "Casas a convidar"], ["desempenho", "Desempenho da equipe"], ["historico", "Histórico de alterações"], ["acessos", "Acessos"]]],
   };
   const GRUPOS_DA_AREA = { agenda: ["g_datas", "g_artistas", "g_contratos"], operacoes: ["g_casas", "g_contratos"], marketing: ["g_campanhas"] };
@@ -1049,7 +1049,7 @@ const TQConta = (() => {
     const pac = S.pac ? PERFIS[S.pac.perfil].abas.map(([k]) => k) : [];
     // "Comece por aqui" é da administração e da equipe sem área; "Para você", de quem tem área (Gui, Isa, Bruno). "Seu histórico", de todos.
     return (GRUPOS_EQ[g]?.[1] || []).filter(([k]) => (!["datas", "casas", "artistas", "base_casas", "base_artistas", "operacao", "estrategia", "acessos"].includes(k) || pac.includes(k))
-      && (k !== "inicio" || !comAreas()) && (k !== "hoje" || comAreas()) && (!["desempenho", "piloto"].includes(k) || S.conta?.perfil.tipo === "adm") && (k !== "evolucao" || (S.conta?.perfil.tipo === "equipe" && (carregarAutoav(), autoavLiberada(S.conta.perfil.id)))));
+      && (g !== "g_campanhas" || k !== "candidatas" || ((S.conta?.perfil.areas || []).includes("marketing") && !(S.conta?.perfil.areas || []).includes("operacoes") && S.conta?.perfil.tipo !== "adm")) && (k !== "inicio" || !comAreas()) && (k !== "hoje" || comAreas()) && (!["desempenho", "piloto"].includes(k) || S.conta?.perfil.tipo === "adm") && (k !== "evolucao" || (S.conta?.perfil.tipo === "equipe" && (carregarAutoav(), autoavLiberada(S.conta.perfil.id)))));
   }
   function telaGrupo(g) {
     const subs = subsDoGrupo(g); if (!subs.length) return "";
@@ -4371,7 +4371,7 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
     return dobra("cand-links", "Links para divulgar: Seja uma casa parceira", "um link por canal, para saber de onde veio cada inscrição", `<p class="muted" style="font-size:13px">Página pública: <a href="${esc(link)}" target="_blank" rel="noopener">${esc(link)}</a></p><ul class="passos md-lista">${CANAIS_SEJA.map(([n, src, med, camp]) => { const l = `${link}?utm_source=${src}&utm_medium=${med}&utm_campaign=${camp}`; return `<li><b>${esc(n)}</b><br><span style="font-size:13px;word-break:break-all">${esc(l)}</span></li>`; }).join("")}</ul>`, aberto);
   }
   function telaCandidatas() {
-    const p = S.conta?.perfil; if (!(p?.tipo === "adm" || temArea("operacoes"))) return `<div class="alert"><b>Esta tela é de Operações.</b></div>`;
+    const p = S.conta?.perfil; if (!(p?.tipo === "adm" || temArea("operacoes") || temArea("marketing"))) return `<div class="alert"><b>Esta tela é de Operações e Marketing.</b></div>`;
     carregarCand(); if (S.cand === null) return carregando("as candidatas");
     if (S.cand?.erro) return `<div class="alert crit"><b>Não foi possível carregar.</b>${esc(S.cand.erro)}</div>`;
     const C = window.TQCandidatura, R = (k, v) => C.rotulo(k, v), lista = S.cand, k = (x) => String(x || "").toLowerCase();
@@ -4379,6 +4379,8 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
     const ordenar = (xs) => [...xs].sort((a, b) => (ORDEM_STATUS[a.status] ?? 9) - (ORDEM_STATUS[b.status] ?? 9) || a.faixa.localeCompare(b.faixa) || b.score - a.score);
     const quando = (iso) => { const d = Math.round((Date.now() - Date.parse(iso)) / 864e5); return d <= 0 ? "hoje" : d === 1 ? "ontem" : `há ${d} dias`; };
     const origemTxt = (o = {}) => [o.utm_source, o.utm_campaign, o.ref && "indicação: " + o.ref, o.canal].filter(Boolean).join(" · ") || o.referrer || "direto";
+    // Marketing (Bruno) acompanha a captação só para leitura; chamar, convidar, status e nota são de Operações (Gui) e da adm.
+    const opera = temArea("operacoes");
     const card = (x) => { const d = x.dados || {}, listaDe = (v) => (Array.isArray(v) ? v : []), wa = soDigitos(d.whatsapp || ""), msg = `Oi, ${String(d.nome || "").split(" ")[0]}! Aqui é o Gui, do Tranquilo. Vi a inscrição do ${d.nome_espaco} e gostamos do seu perfil! Vou te mandar aqui o nosso documento de como funciona a parceria (modelo, percentuais e próximos passos). Dá uma olhada e me diz quando podemos conversar uns 15 minutos para avançar.`;
       const respostas = [["Tipo", d.tipo === "outro" ? d.tipo_outro : R("tipo", d.tipo)], ["Capacidade em pé", d.capacidade], ["Modelo de parceria", R("modelo", d.modelo)], ["Público de 80 a 120", R("publico", d.publico)],
         ["Estrutura", listaDe(d.recursos).map((v) => R("recursos", v)).join(" ")], ["Equipe", listaDe(d.equipe).map((v) => R("equipe", v)).join(" ")], ["Responsável", R("responsavel", d.responsavel)],
@@ -4391,12 +4393,11 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
         ${(() => { const pa = C.parecer(d, { faixa: x.faixa, alertas: x.alertas || [], naRede: C.pontuar(d).naRede }); return `<div style="margin:8px 0"><p style="margin:0 0 4px"><b>Parecer${x.parecer_ia ? " (IA)" : ""}:</b> ${esc(x.parecer_ia || pa.resumo)}</p>${x.parecer_ia ? "" : `${pa.aFavor.length ? `<p style="font-size:14px;margin:2px 0">✓ ${pa.aFavor.map(esc).join(" ")}</p>` : ""}${pa.atencao.length ? `<p style="font-size:14px;margin:2px 0">⚠ ${pa.atencao.map(esc).join(" ")}</p>` : ""}`}</div>`; })()}
         <p style="font-size:14px;margin:6px 0"><b>${esc(d.nome || "")}</b> (${esc(d.funcao || "")}) · WhatsApp: <b>${esc(d.whatsapp || "–")}</b> · e-mail: <b>${esc(d.email || "não informado")}</b> · origem: ${esc(origemTxt(x.origem))}</p>
         <div class="tbl-wrap" style="overflow-x:auto"><table class="tbl"><tbody>${respostas.map(([r, v]) => `<tr><td style="width:28%"><b>${esc(r)}</b></td><td>${esc(String(v))}</td></tr>`).join("")}</tbody></table></div>
-        <div class="barra-acoes" style="margin-top:8px"><a class="btn sm pri" href="https://wa.me/${wa}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Chamar no WhatsApp</a>
+        ${opera ? `<div class="barra-acoes" style="margin-top:8px"><a class="btn sm pri" href="https://wa.me/${wa}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Chamar no WhatsApp</a>
           <button class="btn sm" data-cand-convidar="${esc(x.id)}">Convidar para o portal (ficha já preenchida)</button>
-          <label style="font-size:14px">Status <select data-cand-status="${esc(x.id)}">${Object.entries(NOME_STATUS).map(([v, t]) => `<option value="${v}"${x.status === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>
-          ${x.status === "fechada" ? `<button class="btn sm" data-piloto-convidar="casa|${esc(d.nome_espaco || "")}">Convidar para o portal</button>` : ""}</div>
+          <label style="font-size:14px">Status <select data-cand-status="${esc(x.id)}">${Object.entries(NOME_STATUS).map(([v, t]) => `<option value="${v}"${x.status === v ? " selected" : ""}>${t}</option>`).join("")}</select></label></div>
         <label class="fcampo" style="margin-top:8px"><b>Nota interna</b><textarea data-cand-nota="${esc(x.id)}" rows="2" maxlength="2000">${esc(x.nota || "")}</textarea></label>
-        <button class="btn sm" data-cand-salvar-nota="${esc(x.id)}">Salvar a nota</button></details>`; };
+        <button class="btn sm" data-cand-salvar-nota="${esc(x.id)}">Salvar a nota</button>` : `<p class="muted" style="font-size:13px;margin:8px 0 0">Status: <b>${esc(NOME_STATUS[x.status] || x.status)}</b>. Quem chama a casa e muda o status é o Gui (Operações).</p>`}</details>`; };
     const ab = ordenar(lista.filter((x) => x.faixa !== "C" && x.status !== "descartada")), c = ordenar(lista.filter((x) => x.faixa === "C" || x.status === "descartada"));
     const conta = (f) => lista.filter(f).length, porOrigem = {}, porCidade = {}, porFreq = {}, porTipo = {};
     for (const x of lista) { const o = x.origem?.utm_source || (x.origem?.ref ? "indicação" : "direto"); porOrigem[o] = (porOrigem[o] || 0) + 1; porCidade[x.cidade || "?"] = (porCidade[x.cidade || "?"] || 0) + 1;

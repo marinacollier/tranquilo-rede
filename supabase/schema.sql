@@ -3680,7 +3680,8 @@ alter table candidaturas_casas enable row level security;
 revoke all on candidaturas_casas from anon, authenticated;
 grant select, update on candidaturas_casas to authenticated;
 drop policy if exists cand_ler on candidaturas_casas;
-create policy cand_ler on candidaturas_casas for select using (tem_area('operacoes'));
+-- Marketing também lê (01/12/2026, pedido da Marina): o Bruno acompanha a captação de casas da campanha. Só Operações (e a adm) trabalha a fila.
+create policy cand_ler on candidaturas_casas for select using (tem_area('operacoes') or tem_area('marketing'));
 drop policy if exists cand_trabalhar on candidaturas_casas;
 create policy cand_trabalhar on candidaturas_casas for update using (tem_area('operacoes')) with check (tem_area('operacoes'));
 drop trigger if exists trg_auditoria on candidaturas_casas;

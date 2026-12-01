@@ -8,7 +8,7 @@ const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok
   const antes = new Date(Date.now() - 864e5).toISOString();
   const U = (id, tipo, nome, extra = {}) => [id, { senha: 'segredo123', perfil: { id, email: id + '@teste.invalid', nome, tipo, codigo_acesso: null, vinculo_nome: null, criado_em: antes, tutorial_visto_em: antes, senha_definida: true, ...(extra.areas ? { areas: extra.areas } : {}) } }];
   const db = { sessao: null, insc: {}, reg: [], conv: {}, avisos: [], modContr: [], arqs: [], eqc: [], chk: [], contr: [], datasP: [], casas: {},
-    usuarios: Object.fromEntries([U('gui', 'equipe', 'Gui Teste', { areas: ['operacoes'] }), U('isa', 'equipe', 'Isa Teste', { areas: ['agenda'] }), U('adm', 'adm', 'Adm Teste')]) };
+    usuarios: Object.fromEntries([U('gui', 'equipe', 'Gui Teste', { areas: ['operacoes'] }), U('isa', 'equipe', 'Isa Teste', { areas: ['agenda'] }), U('bruno', 'equipe', 'Bruno Teste', { areas: ['marketing'] }), U('adm', 'adm', 'Adm Teste')]) };
   // Celular: a página tem de funcionar no tamanho de um iPhone.
   const cel = await b.newContext({ ...devices['iPhone 13'] });
   await cel.route('**/config.js*', (r) => r.fulfill({ contentType: 'application/javascript', body: 'window.TQ_CONFIG = {};' }));
@@ -85,6 +85,9 @@ const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok
     await sair();
     await entrar('isa'); await ir('hoje'); await q.waitForTimeout(600);
     ok(!/candidatas/.test(await q.evaluate(() => [...document.querySelectorAll('[data-sub]')].map((x) => x.dataset.sub).join(' '))), 'Isa (Agenda) não vê as candidatas');
+    await sair();
+    await entrar('bruno'); await ir('candidatas'); await q.waitForSelector('details[data-dobra^="cand:"]', { timeout: 6000 });
+    ok(/Café Sim Teste/.test(await q.textContent('#app')) && await q.evaluate(() => TQConta.areaDe('candidatas')) === 'g_campanhas' && !(await q.$('[data-cand-status]')) && !(await q.$('[data-cand-convidar]')), 'Bruno (Marketing): vê as candidatas em Campanhas, só para leitura');
     await sair();
     await entrar('adm'); await ir('candidatas'); await q.waitForSelector('.dsp-grid', { timeout: 6000 });
     ok(/1\s*formulários recebidos/.test(await q.textContent('.dsp-grid')) && /1\s*em conversa/.test(await q.textContent('.dsp-grid')), 'adm: indicadores de recebidos e em conversa');
