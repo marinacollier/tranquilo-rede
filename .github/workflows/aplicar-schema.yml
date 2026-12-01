@@ -1,12 +1,26 @@
 name: Aplicar schema no banco (Supabase)
 
-# Só roda à mão (Actions > Aplicar schema > Run workflow). Faz o mesmo que colar o supabase/schema.sql no SQL Editor.
+# Roda sozinho quando o supabase/schema.sql muda na main (Marina, 01/12/2026: "o time tá usando, resolva tudo"):
+# testes do banco → homolog → produção, nessa ordem; se uma etapa falha, as seguintes não rodam.
+# Também roda à mão (Actions > Aplicar schema > Run workflow) para um alvo só.
+# O schema é idempotente e cada aplicação é uma transação única (tudo ou nada): rodar de novo não apaga dados.
+# O resultado (sem segredos) fica na branch "aplicacao-schema", arquivo resultado.txt.
 on:
+  push:
+    branches: [main]
+    paths: ['supabase/schema.sql']
   workflow_dispatch:
     inputs:
       alvo:
         description: homolog (teste) ou prd (produção)
         default: homolog
+
+permissions:
+  contents: write
+
+concurrency:
+  group: aplicar-schema
+  cancel-in-progress: false
 
 jobs:
   aplicar:
@@ -16,7 +30,32 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node supabase/aplicar.mjs
+      - name: Testes do banco
+        if: github.event_name == 'push'
+        run: npm ci && npm test
+      - name: Aplicar em homolog
+        if: github.event_name == 'push'
+        run: node supabase/aplicar.mjs
+        env:
+          ALVO: homolog
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      - name: Aplicar em produção
+        if: github.event_name == 'push'
+        run: node supabase/aplicar.mjs
+        env:
+          ALVO: prd
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      - name: Aplicar à mão
+        if: github.event_name == 'workflow_dispatch'
+        run: node supabase/aplicar.mjs
         env:
           ALVO: ${{ inputs.alvo }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      - name: Guardar resultado na branch aplicacao-schema
+        if: always()
+        run: |
+          mkdir -p /tmp/r && cd /tmp/r
+          printf 'commit %s\nevento %s\nalvo %s\nresultado %s\nem %s\n' "$GITHUB_SHA" "$GITHUB_EVENT_NAME" "${{ inputs.alvo || 'homolog+prd' }}" "${{ job.status }}" "$(date -u +%FT%TZ)" > resultado.txt
+          git init -q -b aplicacao-schema && git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Resultado da aplicação do schema"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" aplicacao-schema

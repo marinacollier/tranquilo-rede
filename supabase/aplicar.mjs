@@ -1,4 +1,4 @@
-// Aplica o supabase/schema.sql em produção numa transação única (tudo ou nada). Só roda à mão, pelo GitHub Actions.
+// Aplica o supabase/schema.sql no banco (ALVO=homolog ou prd) numa transação única (tudo ou nada). Roda pelo GitHub Actions: sozinho quando o schema muda na main (homolog, depois produção) ou à mão.
 // O schema é idempotente: rodar de novo não apaga dados. Precisa do segredo SUPABASE_ACCESS_TOKEN.
 import { readFile } from 'node:fs/promises';
 

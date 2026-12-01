@@ -4014,3 +4014,5 @@ begin
   if new.status::text = 'em_curadoria' and (tg_op = 'INSERT' or old.status::text <> 'em_curadoria') then new.enviado_em := now(); end if;
   return new;
 end $$;
+
+-- v41 aplicado sozinho pelo workflow "Aplicar schema" a cada mudança deste arquivo na main (testes → homolog → produção).
