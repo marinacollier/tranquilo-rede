@@ -27,7 +27,7 @@ const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok
     await criar('artista', 'Ana Histórico', 'ana@historico.com');
     ok(!!(await p.$('[data-aba="meu_hist"]')), 'artista tem "Seu histórico" no menu');
     await ir('inscricao'); await p.waitForSelector('#form');
-    await p.fill('[data-k="nome_artistico"]', 'Ana Histórico'); await p.click('[data-salvar-parte="0"]'); await p.waitForTimeout(800);
+    await p.fill('[data-k="integrantes"]', '2'); await p.click('[data-salvar-parte="0"]'); await p.waitForTimeout(800);
     await historico('meu_hist');
     let t = await app();
     ok(/Seu histórico/.test(t) && /Hoje/.test(t) && /Começou a sua ficha de artista/.test(t), 'artista: salvar a ficha aparece no histórico, em "Hoje"');

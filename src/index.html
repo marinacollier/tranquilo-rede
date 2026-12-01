@@ -273,6 +273,11 @@ code.cod{font:600 14px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacin
 .fgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 20px;align-items:start;max-width:920px}
 @media (max-width:720px){.fgrid{grid-template-columns:minmax(0,1fr)}}
 .fgrid .fcampo:has(textarea),.fgrid .fcampo:has(.fcheck),.fgrid .fcampo:has(.fchips){grid-column:1/-1}
+/* Ficha do artista (01/12/2026): blocos de apoio (rider base, envio de arquivo, Ingresse, logística) ocupam a linha toda. */
+.fgrid .fcampo-largo,.fgrid .fcampo:has(.fcidades){grid-column:1/-1}
+.viaj-linha{display:grid;grid-template-columns:2fr 1.2fr 1fr 1fr 1.4fr;gap:8px 10px;padding:8px 0;border-top:1px solid var(--line, rgba(255,255,255,.08))}
+.viaj-linha .fcampo b{font-size:12px}
+@media (max-width:720px){.viaj-linha{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.viaj-linha .fcampo:first-child{grid-column:1/-1}}
 .fcampo>small,.fcampo .dica{color:var(--ink-4);font-size:12.5px;line-height:1.45}
 option{background:var(--raised);color:var(--ink)}
 .fcampo{display:flex;flex-direction:column;gap:6px;font-size:14px}
@@ -882,7 +887,7 @@ details > summary { min-height: 40px; padding-top: 8px; padding-bottom: 8px; box
 input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; }
 [data-cal-mes] { min-width: 40px; min-height: 40px; }
 /* Auditoria de enquadramento (30/11/2026): só leitura e toque, sem mudar regra nem texto. */
-/* Linha do tempo (Inscrição → Pré-curadoria → ...) que rola de lado: sombra na borda mostra que há mais etapas. */
+/* Linha do tempo (Ficha → Data confirmada → ...) que rola de lado: sombra na borda mostra que há mais etapas. */
 .tempo{background:linear-gradient(to right,var(--surface) 30%,transparent) left/40px 100% no-repeat local,linear-gradient(to left,var(--surface) 30%,transparent) right/40px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,rgba(0,0,0,.45),transparent) left/14px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,rgba(0,0,0,.45),transparent) right/14px 100% no-repeat scroll,var(--surface)}
 /* Cartão de data do Acompanhamento: a seta não fica sozinha numa linha; o título ocupa o resto e os números descem. */
 details.md-data-card>summary .dp-sum-tit{flex:1 1 220px}
@@ -1285,7 +1290,7 @@ function telaPublica() {
     <p>Os ingressos e a comunicação oficial são sempre pelo <a href="${OFICIAL}" target="_blank" rel="noopener">site do Tranquilo</a> e pelos nossos canais no Instagram e WhatsApp.</p>
     <p>Música ao vivo. Curadoria. Encontros que viram casa.</p></section>
 
-  <section class="secao" id="acesso"><div class="secao-topo"><div><div class="tag">Para artistas e casas</div><h2>Entrar ou se cadastrar</h2><p class="sub">Artistas se inscrevem na curadoria e acompanham cada etapa até o pós-show. Casas se cadastram para receber datas. Cada perfil vê só o que é dele.</p></div></div>
+  <section class="secao" id="acesso"><div class="secao-topo"><div><div class="tag">Para artistas e casas</div><h2>Entrar ou se cadastrar</h2><p class="sub">Artistas que já fecharam com o Tranquilo preenchem a ficha e acompanham cada etapa até o pós-show. Casas se cadastram para receber datas. Cada perfil vê só o que é dele.</p></div></div>
   ${TQConta.formEntrada()}</section>`;
   ligarLogin();
   tornarClicaveis();
@@ -1661,7 +1666,7 @@ const GRUPOS = [
   ["Sua área", ["passos", "inscricao", "disp_artista", "contratos_meus", "art_mkt", "meu_hist"]],
   ["Seu trabalho", ["g_hoje", "g_datas", "g_artistas", "g_casas", "g_contratos", "g_campanhas", "convites", "g_adm"]],
   ["Agora", ["hoje", "feito", "geral", "inicio", "painel", "datas_portal", "lado_a_lado", "minha_funcao", "trilha", "campanha", "operacao", "agenda", "minhas"]],
-  ["Entrada na rede", ["curadoria", "casas_cad", "trilhas", "agenda_casas", "prontidao", "documentos", "pessoas", "historico"]],
+  ["Entrada na rede", ["fichas_artistas", "casas_cad", "trilhas", "agenda_casas", "prontidao", "documentos", "pessoas", "historico"]],
   ["A rede", ["estrategia", "datas", "artistas", "casas", "pracas", "demanda", "campanhas", "relatos"]],
   ["Seu cadastro", ["cadastro_casa", "equipe_casa"]],
   ["Ajuda", ["materiais", "base", "metodo", "roteiro", "duvidas", "acessos"]],
@@ -1672,7 +1677,7 @@ const GRUPOS_CENTRAL = [
   // Menu da administração por acesso (pedido da Marina, 17/11/2026): o que todos veem, depois o bloco de cada pessoa.
   ["Para todos", ["inicio", "painel", "agenda_casas", "convites"]],
   ["Gui · Casas e franqueados", ["casas_cad", "trilhas", "casas", "documentos"]],
-  ["Isa · Artistas e datas", ["datas_portal", "lado_a_lado", "curadoria", "artistas", "datas", "operacao"]],
+  ["Isa · Artistas e datas", ["datas_portal", "lado_a_lado", "fichas_artistas", "artistas", "datas", "operacao"]],
   ["Bruno · Marketing", ["campanhas", "demanda"]],
   ["Só administração", ["estrategia", "pessoas", "prontidao", "relatos", "historico", "acessos"]],
   ["Referência", ["roteiro", "duvidas"]],
@@ -1727,7 +1732,7 @@ const ICONES = {
   relatos: ic('<path d="M4 5h16v11H8l-4 4z"/><path d="M12 8v3M12 13.5v.5"/>'),
   passos: ic('<path d="M5 12l4 4L19 6"/>'), operacao: ic('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
   agenda: ic('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>'), minhas: ic('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
-  curadoria: ic('<path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/>'), casas_cad: ic('<path d="M4 20V10l8-6 8 6v10"/><path d="M10 20v-6h4v6"/>'),
+  fichas_artistas: ic('<path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/>'), casas_cad: ic('<path d="M4 20V10l8-6 8 6v10"/><path d="M10 20v-6h4v6"/>'),
   convites: ic('<path d="M4 6h16v12H4z"/><path d="M4 7l8 6 8-6"/>'), prontidao: ic('<path d="M9 5h10M9 12h10M9 19h10"/><path d="M4 5l1 1 2-2M4 12l1 1 2-2M4 19l1 1 2-2"/>'),
   pessoas: ic('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 010 7M18 14.6c1.8.8 3 2.6 3.5 5.4"/>'),
   estrategia: ic('<path d="M4 19V5M4 19h16"/><path d="M8 15l4-4 3 3 5-6"/>'), datas: ic('<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>'),
@@ -1780,7 +1785,7 @@ function render() {
   // Selo "a validar" é recado interno: casa e artista não veem (rodada de testes de 21/11/2026, regra no CSS).
   document.body.dataset.perfil = S.conta?.perfil?.tipo || "";
   const abas = abasAtuais();
-  // Link direto ou recarregar numa aba (#/curadoria) abre essa aba, se o perfil tiver acesso a ela.
+  // Link direto ou recarregar numa aba (#/fichas_artistas) abre essa aba, se o perfil tiver acesso a ela.
   // Na casa, telas de antes (#/passos, #/campanha…) abrem dentro da área a que pertencem agora.
   for (const k of ["abaDesejada", "aba"]) { const ar = S[k] && TQConta.areaDe?.(S[k]); if (ar) { (S.sub ||= {})[ar] = S[k]; S[k] = ar; } }
   if (S.abaDesejada && abas.some(([k]) => k === S.abaDesejada)) S.aba = S.abaDesejada;

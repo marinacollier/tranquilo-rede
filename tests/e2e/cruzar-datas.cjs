@@ -68,21 +68,21 @@ const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok
     await p.click(`[data-dispa-dia="${primeiro}"]`); await p.click(`[data-dispa-dia="${primeiro}"]`); await p.waitForTimeout(400);
     dA = await p.evaluate(() => JSON.parse(localStorage.getItem('tq-demo-v1')).dispA || []);
     ok(!dA.some((x) => x.dia === primeiro), 'terceiro toque limpa o dia');
-    // Na Ficha (inscrição) o mesmo calendário, com "todos os dias do mês".
-    await ir('inscricao'); await p.waitForSelector('#dispFicha .cal');
-    await p.click('#dispFicha [data-dispa-mes="todos"]'); await p.waitForTimeout(800);
+    // "Todos os dias do mês" no calendário (01/12/2026: o calendário fica só na aba Disponibilidade, fora da ficha).
+    await ir('disp_artista'); await p.waitForSelector('#app .cal');
+    await p.click('#app [data-dispa-mes="todos"]'); await p.waitForTimeout(800);
     const hojeSP = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10), [aa, mm] = hojeSP.split('-').map(Number), fim = new Date(Date.UTC(aa, mm, 0)).getUTCDate();
     const esperado = fim - Number(hojeSP.slice(8)) + 1;
     dA = await p.evaluate(() => JSON.parse(localStorage.getItem('tq-demo-v1')).dispA || []);
-    ok(dA.filter((x) => x.situacao === 'disponivel').length === esperado && /✓ Feito: Todos os dias/.test(await p.textContent('#dispaErr')), `Ficha do artista: calendário marca todos os dias que faltam no mês (${esperado})`);
-    await p.click('#dispFicha [data-dispa-mes="limpar"]'); await p.click('#dispFicha [data-conf-sim]'); await p.waitForTimeout(800);
+    ok(dA.filter((x) => x.situacao === 'disponivel').length === esperado && /✓ Feito: Todos os dias/.test(await p.textContent('#dispaErr')), `Disponibilidade do artista: calendário marca todos os dias que faltam no mês (${esperado})`);
+    await p.click('#app [data-dispa-mes="limpar"]'); await p.click('#app [data-conf-sim]'); await p.waitForTimeout(800);
     dA = await p.evaluate(() => JSON.parse(localStorage.getItem('tq-demo-v1')).dispA || []);
     ok(!dA.length, 'limpar o mês tira tudo');
     // Dias fixos da semana (v27): marcar sábado e domingo deixa todos os sábados e domingos verdes.
     await p.check('[data-sem="artista"][data-cid=""][value="6"]'); await p.waitForTimeout(500); await p.check('[data-sem="artista"][data-cid=""][value="0"]'); await p.waitForTimeout(500);
     const semA = await p.evaluate(() => (JSON.parse(localStorage.getItem('tq-demo-v1')).sem || []).find((x) => x.user_id));
     ok(JSON.stringify(semA?.dias) === '[0,6]' && /toda semana: sábado, domingo/i.test(await p.textContent('#semErr')), 'artista marca os dias fixos da semana (checklist)');
-    const cel = await p.$$eval('#dispFicha .cal-dia', (xs) => xs.filter((x) => /toda semana/.test(x.textContent)).length);
+    const cel = await p.$$eval('#app .cal-dia', (xs) => xs.filter((x) => /toda semana/.test(x.textContent)).length);
     ok(cel >= 1, `os sábados e domingos ficam verdes no calendário (${cel} dias)`);
     await p.uncheck('[data-sem="artista"][data-cid=""][value="6"]'); await p.waitForTimeout(500); await p.uncheck('[data-sem="artista"][data-cid=""][value="0"]'); await p.waitForTimeout(500);
     // Sem dias fixos, o artista libera dias avulsos por "Ajustar uma data" (vale para todas as cidades).

@@ -1,4 +1,5 @@
-// Rodada final (18/11/2026): curadoria aprovando e reprovando, e o pedido de suporte "Algo deu errado?".
+// Rodada final (18/11/2026), atualizada em 01/12/2026 (sem curadoria no portal): a Agenda encerra e reativa a participação
+// do artista pela ficha (não há mais aprovar/reprovar) e o pedido de suporte "Algo deu errado?".
 const { chromium } = require('playwright');
 const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok = (c, m) => { res.push((c ? 'OK    ' : 'FALHA ') + m); if (!c) process.exitCode = 1; };
 (async () => {
@@ -13,7 +14,7 @@ const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok
     await p.click('#entrar'); await p.click('[data-entrada="criar"]'); await p.waitForSelector('#enome');
     await p.click('label:has(input[name="tipoNovo"][value="artista"])'); await p.fill('#enome', nome); await p.fill('#email', email); await p.fill('#esenha', 'segredo123'); await p.press('#esenha', 'Enter');
     await p.waitForSelector('#side:not([hidden])', { timeout: 10000 }); await pular();
-    // Inscrição enviada para a curadoria (direto no banco de demonstração).
+    // Ficha antiga, ainda com o status da curadoria (direto no banco de demonstração).
     await p.evaluate((nome) => { const d = JSON.parse(localStorage.getItem('tq-demo-v1')); d.insc = d.insc || {};
       d.insc[d.sessao] = { id: 'i-' + d.sessao, user_id: d.sessao, status: 'em_curadoria', criado_em: new Date().toISOString(), enviado_em: new Date().toISOString(),
         dados: { nome_artistico: nome, cidade_base: 'Recife', estado: 'PE', generos: 'MPB', release: 'x'.repeat(220), cidades_interesse: ['Recife'], formacao: 'solo', formato_interesse: 'descubra', rider_tipo: 'circulavel', aceita_bonus: 'true', aceite: 'true', whatsapp: '(81) 99999-1111' } };
@@ -30,14 +31,17 @@ const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok
     await p.evaluate(() => document.querySelector('#dlg').open && document.querySelector('#dlg').close());
     await criar('Aprova Teste', 'aprova@cur.com');
     await criar('Reprova Teste', 'reprova@cur.com');
-    // Isa (equipe) decide na curadoria.
+    // Isa (equipe) abre as Fichas dos artistas: sem aprovar/reprovar; encerra e reativa a participação.
     await p.click('#entrar'); await p.click('[data-demo="equipe"]'); await pular(); await p.waitForTimeout(500);
-    for (const [nome, dec] of [['Aprova Teste', 'aprovada'], ['Reprova Teste', 'reprovada']]) {
-      await p.evaluate(() => { const a = TQConta.areaDe('curadoria') || 'curadoria'; S.sub = S.sub || {}; S.sub[a] = 'curadoria'; S.aba = a; render(); }); await p.waitForTimeout(700);
-      const linha = await p.$(`tr:has-text("${nome}")`); if (linha) await linha.click(); await p.waitForTimeout(600);
-      const parecer = await p.$('#dlg textarea'); if (parecer) await parecer.fill(dec === 'aprovada' ? 'Bem-vinda à rede!' : 'Agora não é o momento, obrigado pela inscrição.');
-      await p.click(`#dlg [data-decisao="${dec}"]`).catch(() => {}); if (dec === 'reprovada') await p.click('#dlg [data-conf-sim]').catch(() => {}); await p.waitForTimeout(800);
-      ok(await statusDe(nome) === dec, `curadoria: ${nome} fica ${dec} (${await statusDe(nome)} · linha ${!!linha} · ${(await p.textContent('#dlgIn').catch(() => '')).slice(0, 80).replace(/\s+/g, ' ')})`);
+    const abrirFicha = async (nome) => { await p.evaluate(() => { const a = TQConta.areaDe('fichas_artistas') || 'fichas_artistas'; S.sub = S.sub || {}; S.sub[a] = 'fichas_artistas'; S.aba = a; render(); }); await p.waitForTimeout(700);
+      const linha = await p.$(`tr:has-text("${nome}")`); if (linha) await linha.click(); await p.waitForTimeout(600); return !!linha; };
+    ok(await abrirFicha('Aprova Teste') && !(await p.$('#dlg [data-decisao="aprovada"]')) && !(await p.$('#dlg [data-decisao="ajustes"]')) && !(await p.$('#dlg [data-decisao="reprovada"]')), 'ficha do artista na equipe: sem aprovar, pedir ajustes ou reprovar');
+    await p.evaluate(() => document.querySelector('#dlg')?.open && document.querySelector('#dlg').close());
+    for (const [nome, dec, st] of [['Reprova Teste', 'encerrada', 'encerrada'], ['Reprova Teste', 'aprovada', 'aprovada']]) {
+      await abrirFicha(nome);
+      const parecer = await p.$('#dlg #parecer'); if (parecer) await parecer.fill('Encerramos a participação nesta temporada, obrigado.');
+      await p.click(`#dlg [data-decisao="${dec}"]`).catch(() => {}); if (dec === 'encerrada') await p.click('#dlg [data-conf-sim]').catch(() => {}); await p.waitForTimeout(800);
+      ok(await statusDe(nome) === st, `${dec === 'encerrada' ? 'encerrar' : 'reativar'} a participação: ${nome} fica ${st} (${await statusDe(nome)})`);
       await p.evaluate(() => document.querySelector('#dlg')?.open && document.querySelector('#dlg').close());
     }
   } catch (e) { ok(false, 'quebrou: ' + e.message.split('\n')[0]); }

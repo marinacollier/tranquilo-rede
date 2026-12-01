@@ -1,5 +1,6 @@
-// Ficha já enviada (banco v25, pedido da Marina, 17/11/2026): a casa e a artista preenchem os campos vazios direto;
-// o que já foi respondido fica travado (casa: Solicitar atualização; artista: ajustes da curadoria).
+// Ficha já enviada (banco v25, pedido da Marina, 17/11/2026): a casa preenche os campos vazios direto e o que já foi
+// respondido fica travado (Solicitar atualização). Artista (01/12/2026, sem curadoria): a ficha inteira fica aberta e
+// mudar o que já tinha resposta não volta para fila de aprovação.
 const { chromium } = require('playwright');
 const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok = (c, m) => { res.push((c ? 'OK    ' : 'FALHA ') + m); if (!c) process.exitCode = 1; };
 (async () => {
@@ -20,15 +21,15 @@ const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok
   const demo = (fn, arg) => p.evaluate(([fn, arg]) => { const d = JSON.parse(localStorage.getItem('tq-demo-v1')); new Function('d', 'arg', fn)(d, arg); localStorage.setItem('tq-demo-v1', JSON.stringify(d)); }, [fn, arg]);
   try {
     await p.goto(B); await p.waitForSelector('.cidade'); await p.keyboard.press('Escape');
-    // Artista com inscrição na curadoria e o YouTube vazio.
+    // Artista com a ficha antiga ainda "na curadoria" (status de antes de 01/12/2026) e as necessidades vazias.
     await criar('artista', 'Bia Vazios', 'bia@vazios.com');
-    await demo(`d.insc[d.sessao] = { id: 'i1', user_id: d.sessao, status: 'em_curadoria', dados: { nome_artistico: 'Bia Vazios', cidade_base: 'Recife', youtube: '' }, criado_em: new Date().toISOString() };`);
+    await demo(`d.insc[d.sessao] = { id: 'i1', user_id: d.sessao, status: 'em_curadoria', dados: { nome_artistico: 'Bia Vazios', cidade_base: 'Recife', youtube: '', necessidades: '' }, criado_em: new Date().toISOString() };`);
     await p.reload(); await p.waitForTimeout(800); await pular(); await ir('inscricao');
-    ok(await p.isDisabled('[data-k="nome_artistico"]') && !(await p.isDisabled('[data-k="youtube"]')), 'artista: campo respondido travado, campo vazio aberto');
-    await abrirTudo(); await p.fill('[data-k="youtube"]', 'https://youtube.com/@bia'); await p.click('#salvarVazios'); await p.waitForTimeout(600);
+    ok(!(await p.isDisabled('[data-k="nome_artistico"]')) && !(await p.isDisabled('[data-k="necessidades"]')) && !(await p.$('#salvarVazios')), 'artista: ficha inteira aberta, inclusive o que já tinha resposta');
+    await abrirTudo(); await p.fill('[data-k="necessidades"]', 'Cadeira sem braço.'); await p.fill('[data-k="nome_artistico"]', 'Bia Vazios Nova'); await p.click('#salvar'); await p.waitForTimeout(600);
     const ins = await p.evaluate(() => Object.values(JSON.parse(localStorage.getItem('tq-demo-v1')).insc)[0]);
-    ok(ins.dados.youtube === 'https://youtube.com/@bia' && ins.status === 'em_curadoria' && ins.dados.nome_artistico === 'Bia Vazios', 'artista salva o campo vazio e a inscrição continua na curadoria');
-    ok(/✓ Feito: Salvo/.test(await p.textContent('#ferr')), 'mostra "✓ Feito"');
+    ok(ins.dados.necessidades === 'Cadeira sem braço.' && ins.dados.nome_artistico === 'Bia Vazios Nova' && ins.status === 'em_curadoria' && ins.dados.cidade_base === 'Recife', 'artista muda o que já tinha resposta; o status antigo fica como estava (não volta para fila) e o dado antigo continua guardado');
+    ok(/Ficha salva/.test(await p.textContent('#ferr')), 'mostra que a ficha foi salva');
     await sair();
     // Casa habilitada com o Instagram vazio.
     await criar('casa', 'Casa Vazios', 'casa@vazios.com');

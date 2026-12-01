@@ -55,7 +55,8 @@ await como(art2, async () => { ok((await q(`select id from propostas_atualizacao
 await como(art, async () => {
   ok((await q(`select id from propostas_atualizacao`)).rows.length === 1, 'a artista vê a proposta dela');
   ok(!!(await tenta(() => q(`insert into propostas_atualizacao (alvo_tipo, alvo_user, campos) values ('artista', $1, '{"instagram":"@eu"}')`, [art]))), 'artista não cria proposta');
-  ok(/Inscrição em análise/.test((await tenta(() => q(`update inscricoes_artistas set dados = dados || '{"instagram":"@outro"}' where user_id = $1`, [art]))) || ''), 'sem proposta, a ficha enviada continua travada');
+  // v41: sem curadoria no portal, a artista muda a própria ficha direto (a proposta continua sendo o caminho da equipe).
+  ok(!(await tenta(() => q(`update inscricoes_artistas set dados = dados || '{"contato_producao":"Bia"}' where user_id = $1`, [art]))), 'sem proposta, a artista muda a própria ficha direto (v41)');
 });
 await como(art2, async () => { ok(/não encontrada/.test((await tenta(() => q(`select responder_proposta($1, true)`, [pa.id]))) || ''), 'outra artista não responde a proposta'); });
 await como(art, async () => {

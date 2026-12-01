@@ -80,13 +80,31 @@ const TQContrato = (() => {
       [/bilheteria.*tranquilo/, () => cb.bilheteria?.tranquilo], [/bilheteria.*artista/, () => cb.bilheteria?.artista], [/bilheteria/, () => cb.bilheteria?.casa],
       [/titular/, () => d.rep_titular], [/^banco/, () => d.rep_banco], [/agencia/, () => d.rep_agencia], [/^conta/, () => d.rep_conta], [/pix/, () => d.rep_pix],
     ];
+    // Ficha do artista (01/12/2026), parte "Dados para contrato": nome completo ou razão social (ct_nome), CPF ou CNPJ
+    // (ct_documento), endereço e CEP (ct_endereco, ct_cep), representante legal (repr_nome, repr_cpf, repr_rg), e-mail
+    // (ct_email), telefone (whatsapp) e pagamento (pg_titular, pg_pix, pg_banco, pg_agencia, pg_conta). CPF, endereço e banco
+    // só chegam aqui para quem lê os dados sensíveis (Agenda e adm) ou na tela do próprio artista; senão ficam em branco e o
+    // artista confere no contrato. Sem o dado na ficha, vale o da conta (nome, WhatsApp, e-mail, cidade).
+    const restricoes = Array.isArray(d.restricoes_alimentares) && d.restricoes_alimentares.length
+      ? d.restricoes_alimentares.map((x) => ({ vegetariano: "vegetariano", vegano: "vegano", sem_lactose: "intolerante a lactose", sem_gluten: "intolerante a glúten", celiaco: "celíaco" })[x] || x).join(", ") + (d.alergias ? `; alergias: ${d.alergias}` : "")
+      : d.alergias ? `alergias: ${d.alergias}` : d.restricoes;
     const artista = [
-      // Sem o dado na inscrição, vale o da conta (nome, WhatsApp, cidade). Nome completo, CPF/CNPJ e Pix não estão na
-      // Ficha: ficam em branco e a artista preenche no contrato.
-      [/nome artistico|nome do artista/, () => d.nome_artistico || extra.nome], [/whatsapp|telefone|celular/, () => d.whatsapp || extra.whatsapp],
-      [/e-?mail/, () => extra.email], [/instagram/, () => d.instagram], [/^cidade/, () => [d.cidade_base, d.estado].filter(Boolean).join("/") || extra.cidade],
-      [/integrantes|pessoas no palco|quantidade de pessoas/, () => d.equipe_viagem || d.integrantes],
-      [/redes sociais|perfil principal/, () => d.instagram], [/restri/, () => d.restricoes || "Nenhuma informada"],
+      // Representante legal antes (senão "CPF do representante" cairia no CPF da parte contratada).
+      [/(representante|procurador|responsavel legal).*cpf|cpf.*(representante|procurador|responsavel legal)/, () => d.repr_cpf],
+      [/(representante|procurador|responsavel legal).*\brg\b|\brg\b.*(representante|procurador|responsavel legal)/, () => d.repr_rg],
+      [/representante|procurador|responsavel legal/, () => d.repr_nome],
+      [/pix/, () => d.pg_pix], [/titular|favorecido/, () => d.pg_titular], [/^banco/, () => d.pg_banco], [/agencia/, () => d.pg_agencia], [/^conta/, () => d.pg_conta],
+      [/nome artistico|nome do artista/, () => d.nome_artistico || extra.nome],
+      [/nome completo|razao social|nome civil|nome da contratada|nome do contratado/, () => d.ct_nome],
+      [/cpf|cnpj|documento/, () => d.ct_documento],
+      [/^cep/, () => d.ct_cep || cep(d.ct_endereco)],
+      [/endereco|residente|domicilio/, () => d.ct_endereco],
+      [/whatsapp|telefone|celular/, () => d.whatsapp || extra.whatsapp],
+      [/e-?mail/, () => d.ct_email || extra.email], [/instagram/, () => d.instagram],
+      [/^cidade/, () => [d.cidade_base, d.estado].filter(Boolean).join("/") || (Array.isArray(d.viajantes) && d.viajantes[0]?.cidade) || extra.cidade],
+      [/integrantes|pessoas no palco|musicos/, () => d.integrantes || d.equipe_viagem],
+      [/quantidade de pessoas|equipe/, () => d.equipe_total || d.equipe_viagem || d.integrantes],
+      [/redes sociais|perfil principal/, () => d.instagram], [/restri/, () => restricoes || "Nenhuma informada"],
     ];
     for (const c of campos) {
       const nome = semAcento(c.rotulo || c.chave);

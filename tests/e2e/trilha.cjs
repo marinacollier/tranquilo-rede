@@ -29,11 +29,13 @@ const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok
     await p.evaluate(() => { S.conta.equipe = [...S.conta.equipe, { id: 'm8', nome: 'Pó', funcoes: ['porta'], reserva: false }, { id: 'm9', nome: 'Res', funcoes: ['porta'], reserva: true }]; render(); }); await p.waitForTimeout(200);
     ok(!(await travados()).includes('disp_g') && !(await travados()).includes('equipe_g'), 'equipe completa libera a Disponibilidade');
     await p.evaluate(() => document.querySelector('#sair')?.click()); await p.waitForTimeout(400);
-    // Artista nova: Disponibilidade e Contrato travados até a curadoria.
+    // Artista nova (01/12/2026, sem curadoria e sem aprovação): a Disponibilidade já vem liberada; o Contrato espera só a
+    // equipe enviar o contrato da data (não espera aprovação nenhuma).
     await criar('artista', 'Artista Trilha', 'trilha@art.com');
-    { const t = await travados(); ok(t.includes('disp_artista') && t.includes('contratos_meus'), 'artista nova: Disponibilidade e Contrato travados (' + t.join(', ') + ')'); }
-    await p.evaluate(() => { S.conta.insc = { ...(S.conta.insc || {}), status: 'aprovada', dados: {} }; render(); }); await p.waitForTimeout(200);
-    ok(!(await travados()).includes('disp_artista'), 'curadoria aprovada libera a Disponibilidade');
+    { const t = await travados(); ok(!t.includes('disp_artista') && t.includes('contratos_meus'), 'artista nova: Disponibilidade liberada; só o Contrato espera o contrato da data (' + t.join(', ') + ')'); }
+    await p.click('[data-aba="contratos_meus"]'); await p.waitForTimeout(300);
+    ok(/libera quando a Isa fechar uma data com você/.test(await p.innerText('#app')) && !/curadoria|aprova/i.test(await p.innerText('#app')), 'Contrato travado só pela data, sem falar em curadoria ou aprovação');
+    ok(/Preencher a sua ficha/.test(await p.innerText('#app')) && !/Curadoria do Tranquilo/.test(await p.innerText('#app')), 'trilha do artista: ficha, disponibilidade e contrato (sem a etapa de curadoria)');
   } catch (e) { ok(false, 'quebrou: ' + e.message.split('\n')[0]); }
   ok(!erros.length, 'sem erro JS ' + erros.join(' | '));
   console.log(res.join('\n')); await b.close();

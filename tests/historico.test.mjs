@@ -22,7 +22,7 @@ const eq = H.montar({
     { acao: 'clique', detalhe: { campCobrar: 'cp', externo: 'whatsapp' }, criado_em: h(18, '13:00') }, { acao: 'contrato_conferido', criado_em: h(13) }],
 }, { eu: 'gui', papel: 'equipe', desde, statusInsc: (s) => s, nomeEtapa: (e) => (e === 'msg1' ? 'Mensagem 1' : '') });
 const t = (s) => eq.find((l) => l.titulo.includes(s));
-ok(t('Curadoria de Ana')?.abrir === 'insc:i1' && !eq.some((l) => l.abrir === 'insc:i2'), 'curadoria só da própria pessoa, abre a ficha');
+ok(t('Situação de Ana')?.abrir === 'insc:i1' && !eq.some((l) => l.abrir === 'insc:i2'), 'situação do artista (encerrar/reativar) só da própria pessoa, abre a ficha');
 ok(t('Ficha da casa Casa Um')?.abrir === 'casa:c1', 'Ficha da casa avaliada');
 ok(t('Enviou um contrato') && t('Conferiu um contrato')?.abrir === 'ct:k1', 'contrato enviado e conferido');
 ok(t('Criou a data de 20/12')?.abrir === 'dp:d1' && t('Data de 20/12 cancelada'), 'data criada e cancelada');

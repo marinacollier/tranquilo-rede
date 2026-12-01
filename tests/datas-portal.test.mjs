@@ -86,11 +86,12 @@ ok(dCasa.dados.som === 'mesa 8 canais' && dCasa.dados.luz === 'sim' && dCasa.s =
 await q(`insert into inscricoes_artistas (user_id, dados, status) values ($1, '{"nome_artistico":"Ana","release":""}', 'em_curadoria') on conflict (user_id) do update set dados = excluded.dados, status = excluded.status`, [art]);
 await como(art, async () => {
   await q(`update inscricoes_artistas set dados = dados || '{"release":"Texto novo de release"}' where user_id = $1`, [art]);
-  ok(!!(await tenta(() => q(`update inscricoes_artistas set dados = dados || '{"nome_artistico":"Outra"}' where user_id = $1`, [art]))), 'artista em curadoria não muda o que já tinha resposta');
+  // v41 (01/12/2026): sem curadoria no portal, o que já tinha resposta também muda direto.
+  ok(!(await tenta(() => q(`update inscricoes_artistas set dados = dados || '{"generos":"MPB"}' where user_id = $1`, [art]))), 'artista muda o que já tinha resposta (v41: sem fila de aprovação)');
   ok(!!(await tenta(() => q(`update inscricoes_artistas set dados = dados || '{"x":"1"}', status = 'aprovada' where user_id = $1`, [art]))) || (await q(`select status::text s from inscricoes_artistas where user_id = $1`, [art])).rows[0].s === 'em_curadoria', 'preencher vazio não muda o status da inscrição');
 });
 const dArt = (await q(`select dados, status::text s from inscricoes_artistas where user_id = $1`, [art])).rows[0];
-ok(dArt.dados.release === 'Texto novo de release' && dArt.dados.nome_artistico === 'Ana' && dArt.s === 'em_curadoria', 'artista em curadoria preenche campo vazio');
+ok(dArt.dados.release === 'Texto novo de release' && dArt.dados.nome_artistico === 'Ana' && dArt.dados.generos === 'MPB' && dArt.s === 'em_curadoria', 'artista preenche e muda a ficha e o status antigo fica como estava');
 // v26: Operações edita a Ficha da casa direto; Agenda e equipe sem área não.
 const op = await novo('op@x.com', 'artista'); await q(`update perfis set tipo = 'equipe', areas = array['operacoes'] where id = $1`, [op]);
 await como(op, async () => { await q(`update cadastros_casas set dados = dados || '{"palco":"pela operacoes"}' where id = $1`, [cid]); });

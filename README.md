@@ -33,8 +33,11 @@ python3 -m http.server -d dist 8000
 
 ## Contas por e-mail (Supabase)
 
-Artistas e casas criam a própria conta. A artista preenche a inscrição; a pré-curadoria é automática
-(pontuação de 0 a 100, faixa e alertas, calculadas no banco). A equipe avalia na aba Curadoria.
+Artistas e casas criam a própria conta. Desde 01/12/2026 não há curadoria nem aprovação no portal: o artista que entra
+já foi validado pela curadoria (feita fora do portal) e já aceitou a proposta. Ele preenche a ficha por partes (formação
+e rider, equipe e restrições, logística da turnê, Ingresse, dados para contrato e material de campanha) e muda quando
+quiser, sem voltar para fila. Toda a equipe lê a ficha em Artistas › Fichas dos artistas; CPF, RG, endereço e dados
+bancários ficam em `artistas_sensiveis` (banco v41) e só a Agenda e a administração leem.
 Casas novas ou já parceiras se cadastram; a habilitação mínima (método V0.1) aponta o que bloqueia a
 habilitação, o que bloqueia um match e o que só enriquece. Depois de vinculadas, artista e casa veem o
 passo a passo de cada data (T-35 a pós-show) e a equipe acompanha na aba Prontidão.

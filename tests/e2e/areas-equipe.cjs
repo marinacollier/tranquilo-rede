@@ -19,7 +19,7 @@ const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok
     // 1. Equipe sem área: vê tudo, como antes.
     await entrar('equipe');
     const todas = await abas();
-    ok(['datas_portal', 'documentos', 'campanhas', 'curadoria', 'casas_cad'].every((k) => todas.includes(k)) && !todas.includes('relatos'), 'equipe sem área marcada vê todas as partes do time (relatos e prontidão só a administração)');
+    ok(['datas_portal', 'documentos', 'campanhas', 'fichas_artistas', 'casas_cad'].every((k) => todas.includes(k)) && !todas.includes('relatos'), 'equipe sem área marcada vê todas as partes do time (relatos e prontidão só a administração)');
     const eqId = await p.evaluate(() => S.conta.perfil.id);
     await sair();
     // 2. Administração marca "Marketing" para a conta de equipe em Pessoas.
@@ -40,16 +40,17 @@ const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok
     await entrar('equipe');
     const mk = await abas();
     ok(mk.includes('campanhas') && !mk.includes('datas_portal') && !mk.includes('documentos') && !mk.includes('prontidao') && !mk.includes('relatos'), `Marketing: abas da área (${mk.join(', ')})`);
-    ok(JSON.stringify(mk) === JSON.stringify(['hoje', 'acompanhamento', 'feito', 'geral', 'painel', 'campanhas', 'candidatas', 'demanda', 'materiais', 'base', 'metodo', 'conta']), `Marketing (júnior): telas da área, sem Convidar (${mk.join(', ')})`);
+    // 01/12/2026: Marketing também lê as Fichas dos artistas (handoff: release, fotos, equipe), sem CPF/RG/banco.
+    ok(JSON.stringify(mk) === JSON.stringify(['hoje', 'acompanhamento', 'feito', 'geral', 'painel', 'campanhas', 'candidatas', 'demanda', 'fichas_artistas', 'materiais', 'base', 'metodo', 'conta']), `Marketing (júnior): telas da área e as fichas dos artistas, sem Convidar (${mk.join(', ')})`);
     { const r = await p.evaluate(() => { const ks = [...TQConta.abas().map(([k]) => k), ...TQConta.abas().flatMap(([k]) => k.startsWith('g_') ? TQConta.subsDoGrupo(k).map(([x]) => x) : [])]; return { rot: TQConta.roteiroConta(), falta: TQTour.semTutorial('eq_areas', ks) }; });
       ok(r.rot === 'eq_areas' && !r.falta.length, `tutorial da área Marketing: cobre o menu inteiro${r.falta.length ? ' (faltam ' + r.falta.join(', ') + ')' : ''}`); }
     await ir('hoje');
     const menu = await p.$$eval('#tabs [data-aba]', (xs) => xs.map((x) => x.dataset.aba));
-    ok(JSON.stringify(menu) === JSON.stringify(['g_hoje', 'g_campanhas', 'materiais', 'base', 'metodo', 'conta']), `menu simples: Hoje, Campanhas, Materiais e Conta (${menu.join(', ')})`);
+    ok(JSON.stringify(menu) === JSON.stringify(['g_hoje', 'g_artistas', 'g_campanhas', 'materiais', 'base', 'metodo', 'conta']), `menu simples: Hoje, Campanhas, Artistas, Materiais e Conta (${menu.join(', ')})`);
     ok(/Oi/.test(await p.textContent('#app')) && /em Marketing/.test(await p.textContent('#app')), 'A fazer mostra o que é da área de Marketing');
     await ir('geral'); ok(/Próximas datas da rede/.test(await p.textContent('#app')) && /pra você se situar/.test(await p.textContent('#app')), 'Visão geral (só leitura) abre');
     await ir('feito'); ok(/Seu histórico/.test(await p.textContent('#app')), 'Feito abre');
-    // Cadastros de casas e Curadoria: só visualizar (sem Habilitar nem Aprovar).
+    // Cadastros de casas e Fichas dos artistas: só visualizar (sem Habilitar; a ficha do artista é só leitura).
     await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('tq-demo-v1')); d.casas = d.casas || {}; d.casas.x = { id: 'casa-x', user_id: 'u-x', status: 'em_analise', dados: { nome: 'Casa X', cidade_uf: 'Recife/PE' }, criado_em: new Date().toISOString(), atualizado_em: new Date().toISOString() }; localStorage.setItem('tq-demo-v1', JSON.stringify(d)); });
     await p.reload(); await p.waitForTimeout(800); await pular();
     await ir('casas_cad'); const cc = await p.$('[data-click^="casacad:"]');
@@ -62,7 +63,7 @@ const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok
     await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('tq-demo-v1')); d.usuarios[d.sessao].perfil.areas = ['agenda']; localStorage.setItem('tq-demo-v1', JSON.stringify(d)); });
     await p.reload(); await p.waitForTimeout(800); await pular();
     const ag = await abas();
-    ok((ag[0] === 'hoje' && ['datas_portal', 'curadoria', 'agenda_casas', 'documentos', 'convites'].every((k) => ag.includes(k)) && !ag.includes('campanhas') && !ag.includes('casas_cad')), `Agenda (Isa): Hoje, Criar datas, Curadoria, Agenda das casas, Documentos e Convites (${ag.join(', ')})`);
+    ok((ag[0] === 'hoje' && ['datas_portal', 'fichas_artistas', 'agenda_casas', 'documentos', 'convites'].every((k) => ag.includes(k)) && !ag.includes('curadoria') && !ag.includes('campanhas') && !ag.includes('casas_cad')), `Agenda (Isa): Hoje, Criar datas, Fichas dos artistas, Agenda das casas, Documentos e Convites (${ag.join(', ')})`);
     { const r = await p.evaluate(() => { const ks = [...TQConta.abas().map(([k]) => k), ...TQConta.abas().flatMap(([k]) => k.startsWith('g_') ? TQConta.subsDoGrupo(k).map(([x]) => x) : [])]; return { rot: TQConta.roteiroConta(), falta: TQTour.semTutorial('eq_areas', ks) }; });
       ok(r.rot === 'eq_areas' && !r.falta.length, `tutorial da área Agenda: cobre o menu inteiro${r.falta.length ? ' (faltam ' + r.falta.join(', ') + ')' : ''}`); }
     await ir('materiais'); const tm = await p.textContent('#app');

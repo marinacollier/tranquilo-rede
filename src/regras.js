@@ -1,13 +1,18 @@
 // Regras compartilhadas entre o site e os testes.
-// preCuradoria e pendenciasCasa espelham as funções SQL de supabase/schema.sql
+// preCuradoria (legado) e pendenciasCasa espelham as funções SQL de supabase/schema.sql
 // (o banco é a fonte da verdade; aqui servem para o modo demonstração e a prévia ao vivo).
 (function (g) {
   "use strict";
   const CIDADES_REDE = ["São Paulo", "Belo Horizonte", "Rio de Janeiro", "Brasília", "Curitiba", "Florianópolis", "Porto Alegre",
     "Campinas", "Santos", "Santo André", "Sorocaba", "Itajaí", "Salvador", "Recife"];
+  // Rider técnico base do Tranquilo que o artista baixa na ficha (Formação musical e parte técnica). Único lugar do link:
+  // cole aqui o endereço do PDF publicado (Drive, Materiais…). Vazio = a ficha mostra "o rider base ainda não foi publicado".
+  const RIDER_BASE_URL = "";
   const int = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : 0; };
   const tem = (v) => v != null && String(v) !== "";
 
+  // Pré-curadoria: o portal não mostra mais (01/12/2026, sem curadoria no portal). Fica só porque o banco ainda calcula a
+  // pontuação nas linhas antigas (pre_curadoria) e o teste confere que os dois continuam iguais.
   function preCuradoria(d = {}) {
     const ouvintes = int(d.ouvintes_mensais), seguidores = int(d.seguidores_instagram);
     const links = ["spotify", "youtube", "outro_link"].filter((k) => tem(d[k])).length;
@@ -201,5 +206,5 @@
     });
   }
 
-  g.TQRegras = { CIDADES_REDE, NOVA_EXIGENCIA, preCuradoria, pendenciasCasa, PASSOS_ARTISTA, PASSOS_CASA, A_VALIDAR, passosDaData, montarPassos, CAMPANHA_ARTISTA, LINEUP_PADRAO, LINEUP_MAX, normalizarLineup, FORMATOS, NOMES_FORMATO, formatoDe, produtoBase, topaFormato, vagasFormato, lineupRemovidos, passosDoLineup };
+  g.TQRegras = { RIDER_BASE_URL, CIDADES_REDE, NOVA_EXIGENCIA, preCuradoria, pendenciasCasa, PASSOS_ARTISTA, PASSOS_CASA, A_VALIDAR, passosDaData, montarPassos, CAMPANHA_ARTISTA, LINEUP_PADRAO, LINEUP_MAX, normalizarLineup, FORMATOS, NOMES_FORMATO, formatoDe, produtoBase, topaFormato, vagasFormato, lineupRemovidos, passosDoLineup };
 })(typeof window !== "undefined" ? window : globalThis);

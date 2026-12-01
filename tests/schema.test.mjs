@@ -34,8 +34,9 @@ await como(art, async () => {
   ok(r.length === 1 && r[0].status === 'rascunho' && r[0].score === 85, `artista não se autoaprova nem forja score (status ${r[0].status}, score ${r[0].score}, ${r[0].faixa})`);
   await q(`update inscricoes_artistas set status = 'em_curadoria' where user_id = $1`, [art]);
   ok((await q(`select status from inscricoes_artistas`)).rows[0].status === 'em_curadoria', 'artista envia para curadoria');
-  const e = await tenta(() => q(`update inscricoes_artistas set dados = '{}' where user_id = $1`, [art]));
-  ok(e && /aguarde/.test(e), 'inscrição em análise fica travada para a artista');
+  // v41 (01/12/2026): sem curadoria no portal, a ficha enviada muda direto e não volta para a fila.
+  const e = await tenta(() => q(`update inscricoes_artistas set dados = $2 where user_id = $1`, [art, { ...dados, release: 'y'.repeat(250) }]));
+  ok(!e && (await q(`select status from inscricoes_artistas`)).rows[0].status === 'em_curadoria', 'ficha enviada continua editável e o status não muda (v41)');
   const e2 = await tenta(() => q(`insert into cadastros_casas (user_id) values ($1)`, [art]));
   ok(!!e2, 'artista não cria cadastro de casa');
 });

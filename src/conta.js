@@ -1,4 +1,4 @@
-// Contas por e-mail: cadastro de artistas e casas, curadoria, habilitação e próximos passos.
+// Contas por e-mail: ficha dos artistas, cadastro das casas, habilitação e próximos passos.
 // Com supabaseUrl e supabaseAnonKey em config.js, usa o Supabase (contas e dados reais).
 // Sem eles, roda em modo demonstração: tudo fica só neste navegador.
 "use strict";
@@ -129,6 +129,23 @@ const TQConta = (() => {
   }
   const minimo = (el, n, nome) => { const t = (el?.value || "").trim().length; return t < n ? (t ? `${nome}: escreva pelo menos ${n} caracteres (agora tem ${t})` : `${nome}: preencha`) : null; };
   let api = null;
+  // Dados sensíveis da ficha do artista (banco v41, artistas_sensiveis): só o próprio artista, a Agenda e a administração
+  // leem. As mesmas chaves de chaves_sensiveis_artista() em supabase/schema.sql. O resto da ficha toda a equipe lê (handoff).
+  const SENSIVEIS_ARTISTA = ["ct_documento", "ct_endereco", "ct_cep", "repr_cpf", "repr_rg", "pg_titular", "pg_banco", "pg_agencia", "pg_conta", "pg_pix", "viajantes_docs"];
+  function separarSensiveis(dados) {
+    const pub = {}, sens = {};
+    for (const [k, v] of Object.entries(dados || {})) (SENSIVEIS_ARTISTA.includes(k) ? sens : pub)[k] = v;
+    delete pub._ctx;
+    // Para a equipe que não lê os sensíveis: só QUAIS estão preenchidos (nunca o valor) e se cada pessoa que viaja tem os documentos.
+    if (Object.keys(sens).length) {
+      pub.sensiveis_ok = SENSIVEIS_ARTISTA.filter((k) => k !== "viajantes_docs" && String(sens[k] ?? "").trim());
+      if (Array.isArray(pub.viajantes)) pub.viajantes = pub.viajantes.map((v, i) => { const x = (sens.viajantes_docs || [])[i] || {};
+        return { nome: v?.nome || "", cidade: v?.cidade || "", docs: ["cpf", "rg", "nascimento"].every((c) => String(x[c] || "").trim()) }; });
+    }
+    return { pub, sens };
+  }
+  // Quem da equipe lê CPF/RG/banco do artista: administração, Agenda e equipe sem área marcada (como area_ok('agenda') no banco).
+  const veSensiveis = (p) => !!p && (p.tipo === "adm" || (p.tipo === "equipe" && (!p.areas?.length || p.areas.includes("agenda"))));
 
   const hubDemo = () => { try { return JSON.parse(localStorage.getItem("tq-demo-hub") || "{}"); } catch { return {}; } };
   // ---------- modo demonstração ----------
@@ -161,14 +178,18 @@ const TQConta = (() => {
       },
       async recuperar() { return true; },
       async sair() { db.sessao = null; gravar(); },
-      async minhaInscricao() { return db.insc[db.sessao] || null; },
+      async minhaInscricao() { const i = db.insc[db.sessao]; return i ? { ...i, dados: { ...i.dados, ...((db.sens || {})[db.sessao] || {}) } } : null; },
+      // Mesmas regras do banco (v41): sem curadoria e sem aprovação, a ficha muda a qualquer momento e o status não volta
+      // para fila; só a participação encerrada trava. Os dados sensíveis vão para outra tabela (artistas_sensiveis).
       async salvarInscricao(dados, enviar) {
         const atual = db.insc[db.sessao];
-        if (atual && !["rascunho", "ajustes"].includes(atual.status) && (enviar || atual.status === "encerrada" || !soPreencheVazios(atual.dados, dados))) throw new Error("Inscrição em análise: aguarde o retorno da curadoria. Campos vazios você preenche direto.");
-        const pc = R.preCuradoria(dados);
-        db.insc[db.sessao] = { ...(atual || { id: id(), user_id: db.sessao, criado_em: agora() }), dados, status: enviar ? "em_curadoria" : (atual?.status || "rascunho"),
-          score: pc.score, faixa: pc.faixa, score_detalhe: pc.detalhe, alertas: pc.alertas, enviado_em: enviar ? agora() : atual?.enviado_em || null, atualizado_em: agora() };
-        gravar(); return db.insc[db.sessao];
+        if (atual?.status === "encerrada") throw new Error("Participação encerrada: a ficha não muda mais. Fale com a equipe do Tranquilo.");
+        const { pub, sens } = separarSensiveis(dados), pc = R.preCuradoria(pub);
+        const status = atual ? (enviar && ["rascunho", "ajustes"].includes(atual.status) ? "em_curadoria" : atual.status) : enviar ? "em_curadoria" : "rascunho";
+        db.insc[db.sessao] = { ...(atual || { id: id(), user_id: db.sessao, criado_em: agora() }), dados: pub, status,
+          score: pc.score, faixa: pc.faixa, score_detalhe: pc.detalhe, alertas: pc.alertas, enviado_em: atual?.enviado_em || (status === "em_curadoria" ? agora() : null), atualizado_em: agora() };
+        db.sens ||= {}; db.sens[db.sessao] = { ...(db.sens[db.sessao] || {}), ...sens };
+        gravar(); return this.minhaInscricao();
       },
       async minhaCasa() { return db.casas[db.sessao] || null; },
       async salvarCasa(dados, { enviar, ja_parceira, notion_casa_id }) {
@@ -196,7 +217,13 @@ const TQConta = (() => {
         p.vinculo_pedido = codigo; p.vinculo_pedido_nome = nome; p.vinculo_pedido_em = agora(); gravar(); return p;
       },
       async chaveInterna() { return null; },
-      async inscricoes() { exigeEquipe(); return Object.values(db.insc).map((i) => ({ ...i, perfil: db.usuarios[i.user_id]?.perfil })); },
+      async inscricoes() { exigeEquipe(); const ve = veSensiveis(eu()); return Object.values(db.insc).map((i) => ({ ...i, dados: { ...i.dados, ...(ve ? (db.sens || {})[i.user_id] || {} : {}) }, perfil: db.usuarios[i.user_id]?.perfil })); },
+      // Acesso na Ingresse (banco v41): só a Agenda (ou a adm, ou equipe sem área) marca; quem e quando ficam registrados.
+      async marcarIngresse(iid, emails) {
+        exigeEquipe(); if (!veSensiveis(eu())) throw new Error("Dar acesso na Ingresse é da área de Agenda (ou da administração).");
+        const i = Object.values(db.insc).find((x) => x.id === iid); if (!i) throw new Error("Ficha não encontrada.");
+        i.ingresse_acesso = emails ? { emails: emails.map((e) => String(e).trim().toLowerCase()), em: agora(), por: db.sessao } : null; gravar();
+      },
       async avaliarInscricao(iid, campos) {
         exigeEquipe(); const i = Object.values(db.insc).find((x) => x.id === iid);
         Object.assign(i, campos, campos.status && campos.status !== i.status ? { avaliado_por: db.sessao, avaliado_em: agora() } : {}); gravar();
@@ -466,7 +493,7 @@ const TQConta = (() => {
       // Arquivos: no modo demonstração só o contrato assinado e o comprovante de passo "chegam" (fica o nome, não o conteúdo).
       async meusArquivos() { const out = {}; for (const f of (db.arqs || []).filter((x) => x.user_id === db.sessao)) (out[f.evento_id] ||= []).unshift(f); return out; },
       async enviarArquivo(eventoId, arquivo) {
-        if (!/^(contrato|passo)_/.test(eventoId)) throw new Error("O envio de arquivos funciona só com o banco ligado (fora do modo demonstração).");
+        if (!/^(contrato|passo|ficha)_/.test(eventoId)) throw new Error("O envio de arquivos funciona só com o banco ligado (fora do modo demonstração).");
         const nome = `${Date.now()}-${String(arquivo?.name || "contrato.pdf").replace(/[^\w.-]+/g, "_").slice(-80)}`;
         (db.arqs ||= []).push({ user_id: db.sessao, evento_id: eventoId, nome, caminho: `${db.sessao}/${eventoId}/${nome}`, em: agora() }); gravar();
       },
@@ -589,12 +616,25 @@ const TQConta = (() => {
       },
       async recuperar(email) { ok(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })); return true; },
       async sair() { await sb.auth.signOut(); },
-      async minhaInscricao() { return ok(await sb.from("inscricoes_artistas").select("*").eq("user_id", await uid()).maybeSingle()); },
+      // Ficha do artista = inscricoes_artistas (toda a equipe lê) + artistas_sensiveis (CPF/RG/banco: só o artista, a Agenda e a
+      // adm; banco v41). A tela vê as duas juntas em .dados; ao salvar, cada parte vai para a sua tabela.
+      async minhaInscricao() {
+        const u = await uid(), i = ok(await sb.from("inscricoes_artistas").select("*").eq("user_id", u).maybeSingle());
+        const s = await sb.from("artistas_sensiveis").select("dados").eq("user_id", u).maybeSingle();   // banco sem a v41: segue sem
+        return i ? { ...i, dados: { ...(i.dados || {}), ...(s.data?.dados || {}) } } : null;
+      },
       async salvarInscricao(dados, enviar) {
-        const u = await uid(), atual = await this.minhaInscricao();
-        const linha = { dados, status: enviar ? "em_curadoria" : atual?.status || "rascunho" };
-        return atual ? ok(await sb.from("inscricoes_artistas").update(linha).eq("user_id", u).select().single())
+        const u = await uid(), atual = ok(await sb.from("inscricoes_artistas").select("id").eq("user_id", u).maybeSingle());
+        const { pub, sens } = separarSensiveis(dados);
+        // O status não vai mais da tela (v41: sem curadoria, nada volta para fila); "enviar" ficou só por compatibilidade.
+        const linha = { dados: pub, ...(enviar ? { status: "em_curadoria" } : {}) };
+        const r = atual ? ok(await sb.from("inscricoes_artistas").update(linha).eq("user_id", u).select().single())
           : ok(await sb.from("inscricoes_artistas").insert({ ...linha, user_id: u }).select().single());
+        const ant = await sb.from("artistas_sensiveis").select("dados").eq("user_id", u).maybeSingle();
+        if (ant.error && Object.keys(sens).length) throw new Error(semTabela(ant.error) ? "Falta atualizar o banco (supabase/schema.sql, parte v41) para guardar CPF, endereço e dados bancários. O resto da ficha foi salvo." : traduz(ant.error.message));
+        let sd = ant.data?.dados || {};
+        if (Object.keys(sens).length && JSON.stringify({ ...sd, ...sens }) !== JSON.stringify(sd)) sd = ok(await sb.from("artistas_sensiveis").upsert({ user_id: u, dados: { ...sd, ...sens } }).select("dados").single()).dados;
+        return { ...r, dados: { ...(r.dados || {}), ...sd } };
       },
       async minhaCasa() { return ok(await sb.from("cadastros_casas").select("*").eq("user_id", await uid()).maybeSingle()); },
       async salvarCasa(dados, { enviar, ja_parceira, notion_casa_id }) {
@@ -618,7 +658,18 @@ const TQConta = (() => {
         return perfil();
       },
       async chaveInterna(tipo) { return ok(await sb.from("chaves_internas").select("codigo").eq("tipo", tipo).maybeSingle())?.codigo || null; },
-      async inscricoes() { return comNotas("insc", await comPerfis(ok(await sb.from("inscricoes_artistas").select("*").order("enviado_em", { ascending: false, nullsFirst: false })))); },
+      async inscricoes() {
+        const L = await comNotas("insc", await comPerfis(ok(await sb.from("inscricoes_artistas").select("*").order("enviado_em", { ascending: false, nullsFirst: false }))));
+        // CPF/RG/banco: o banco só entrega à Agenda e à administração (v41); para as outras áreas a lista volta vazia.
+        const s = await sb.from("artistas_sensiveis").select("user_id,dados"), m = Object.fromEntries((s.data || []).map((x) => [x.user_id, x.dados]));
+        return L.map((i) => (m[i.user_id] ? { ...i, dados: { ...(i.dados || {}), ...m[i.user_id] } } : i));
+      },
+      async marcarIngresse(iid, emails) {
+        const r = await sb.from("inscricoes_artistas").update({ ingresse_acesso: emails ? { emails } : null }).eq("id", iid).select("id");
+        if (r.error && /ingresse_acesso/.test(r.error.message || "")) throw new Error("Falta atualizar o banco (supabase/schema.sql, parte v41) para marcar o acesso na Ingresse.");
+        if (!ok(r).length) throw new Error("Ficha não encontrada ou sem permissão.");
+      },
+
       async avaliarInscricao(iid, campos) { campos = await guardarNota("insc", iid, campos); ok(await sb.from("inscricoes_artistas").update(campos).eq("id", iid)); },
       async casas() { return comNotas("casa", await comPerfis(ok(await sb.from("cadastros_casas").select("*").order("atualizado_em", { ascending: false })))); },
       async avaliarCasa(cid, campos) { campos = await guardarNota("casa", cid, campos); ok(await sb.from("cadastros_casas").update(campos).eq("id", cid)); },
@@ -965,19 +1016,19 @@ const TQConta = (() => {
     return [];
   }
   // ---------- trilha (pedido da Marina, 17/11/2026): o menu libera cada parte conforme o caminho anda ----------
-  // Artista: ficha → curadoria → disponibilidade → contrato → datas. Casa: cadastro → habilitação → equipe →
+  // Artista (01/12/2026, sem curadoria e sem aprovação): ficha → disponibilidade → contrato → datas, nada travado esperando
+  // aprovação. Casa: cadastro → habilitação → equipe →
   // disponibilidade → contrato → datas. Parte travada aparece no menu com cadeado e diz o que falta para liberar.
   function trilhaDe() {
     const p = S.conta?.perfil; if (!p || funcoesDe()) return null;
     const cts = meusContratos(), ctOk = cts.length && cts.every((c) => c.status === "assinado" || arqsContrato(c).length);
     if (p.tipo === "artista") {
-      const st = S.conta.insc?.status || "rascunho", enviada = st !== "rascunho", aprovada = st === "aprovada";
       if (S.dispA === undefined && !S.dispACarregando) { S.dispACarregando = true; Promise.all([api.dispArtistas(), api.semanal().catch(() => [])]).then(([r, sm]) => { S.dispA = r; S.sem = sm; }, () => { S.dispA = null; }).finally(() => { S.dispACarregando = false; render(); }); }
       const disp = (S.dispA || []).some((x) => x.user_id === p.id && x.situacao === "disponivel") || semanaDe(S.sem, { userId: p.id }).length > 0;
+      const fichaOk = !!S.conta.insc && !pendenciasForm(F_ARTISTA, S.conta.insc.dados || {}).length;
       return [
-        { k: "inscricao", titulo: "Preencher e enviar a sua ficha", feito: enviada, liberado: true },
-        { titulo: "Curadoria do Tranquilo", feito: aprovada, liberado: enviada, motivo: "libera quando você envia a ficha", nota: st === "ajustes" ? "A curadoria pediu ajustes na sua ficha." : st === "em_curadoria" ? "A Isa está olhando a sua ficha." : "" },
-        { k: "disp_artista", titulo: "Marcar onde e quando você pode tocar", feito: disp, liberado: aprovada, motivo: "libera quando a curadoria aprovar a sua ficha" },
+        { k: "inscricao", titulo: "Preencher a sua ficha", feito: fichaOk, liberado: true, nota: fichaOk ? "" : "Dá para fazer por partes: o que você digita é salvo sozinho." },
+        { k: "disp_artista", titulo: "Marcar onde e quando você pode tocar", feito: disp, liberado: true },
         { k: "contratos_meus", titulo: "Assinar o contrato da data", feito: !!ctOk, liberado: cts.length > 0, motivo: eventosDaConta().some((e) => e.d >= hojeIso()) ? "a sua data já está marcada: libera quando a equipe enviar o contrato" : "libera quando a Isa fechar uma data com você" },
       ];
     }
@@ -1033,13 +1084,14 @@ const TQConta = (() => {
   const GRUPOS_EQ = {
     g_hoje: ["Início", [["inicio", "Comece por aqui"], ["hoje", "Para você"], ["acompanhamento", "Acompanhamento"], ["feito", "Seu histórico"], ["evolucao", "Sua evolução"], ["geral", "A rede"], ["painel", "Painel da operação"], ["operacao", "Operação"]]],
     g_datas: ["Datas", [["datas_portal", "Criar datas"], ["lado_a_lado", "Artista e casa"], ["agenda_casas", "Agenda das casas"], ["datas", "Datas do Notion"]]],
-    g_artistas: ["Curadoria", [["curadoria", "Curadoria"], ["base_artistas", "Base de artistas"], ["artistas", "Histórico dos artistas"]]],
+    g_artistas: ["Artistas", [["fichas_artistas", "Fichas dos artistas"], ["base_artistas", "Base de artistas"], ["artistas", "Histórico dos artistas"]]],
     g_casas: ["Casas", [["candidatas", "Candidatas (Seja parceira)"], ["casas_cad", "Fichas das casas"], ["base_casas", "Base de casas"], ["casas", "Histórico das casas"], ["trilhas", "Treinamentos"]]],
     g_contratos: ["Contratos", [["documentos", "Contratos e documentos"]]],
     g_campanhas: ["Campanhas", [["campanhas", "Campanhas"], ["candidatas", "Candidatas (Seja parceira)"], ["demanda", "Demanda"]]],
     g_adm: ["Administração", [["estrategia", "O que está dando certo"], ["pessoas", "Pessoas"], ["prontidao", "Prontidão"], ["relatos", "Relatos"], ["piloto", "Casas a convidar"], ["desempenho", "Desempenho da equipe"], ["historico", "Histórico de alterações"], ["acessos", "Acessos"]]],
   };
-  const GRUPOS_DA_AREA = { agenda: ["g_datas", "g_artistas", "g_contratos"], operacoes: ["g_casas", "g_contratos"], marketing: ["g_campanhas"] };
+  // Fichas dos artistas (handoff, 01/12/2026): toda a equipe lê; CPF/RG/banco só a Agenda e a administração.
+  const GRUPOS_DA_AREA = { agenda: ["g_datas", "g_artistas", "g_contratos"], operacoes: ["g_casas", "g_contratos", "g_artistas"], marketing: ["g_campanhas", "g_artistas"] };
   const menuAgrupado = () => ["equipe", "adm"].includes(S.conta?.perfil.tipo);
   function gruposEquipe() {
     const p = S.conta?.perfil, tudo = p?.tipo === "adm" || !p?.areas?.length;
@@ -1073,7 +1125,7 @@ const TQConta = (() => {
   const lerChecklist = () => (S.conta.perfil.tipo === "casa" ? api.checklistCasa() : api.meuChecklist());
   // Áreas da equipe do Tranquilo (banco v22, pedido da Marina, 17/11/2026). Administração vê tudo; equipe sem área marcada
   // também (como antes). Com área marcada, só as abas e os botões da área ficam visíveis.
-  const AREAS_EQ = [["operacoes", "Operações", "casas: convites, Ficha do franqueado (habilitar e editar), contrato com a casa, publicar guias"], ["agenda", "Agenda", "artistas: curadoria, cruzar datas, criar datas, contrato do artista"], ["marketing", "Marketing", "campanhas e documentos de marketing"]];
+  const AREAS_EQ = [["operacoes", "Operações", "casas: convites, Ficha do franqueado (habilitar e editar), contrato com a casa, publicar guias"], ["agenda", "Agenda", "artistas: fichas, cruzar datas, criar datas, contrato do artista, acesso na Ingresse"], ["marketing", "Marketing", "campanhas e documentos de marketing"]];
   const nomesAreas = (as) => (as || []).map((a) => (AREAS_EQ.find(([k]) => k === a) || [, a])[1]).join(" · ");
   const comAreas = () => S.conta?.perfil.tipo === "equipe" && !!S.conta.perfil.areas?.length;
   function temArea(a) {
@@ -1091,11 +1143,11 @@ const TQConta = (() => {
     if (t === "artista") return [["passos", "Próximos passos"], ["inscricao", "Minha ficha"], ["disp_artista", "Disponibilidade"], ["contratos_meus", "Contrato"], ["art_mkt", "Divulgação"], ["meu_hist", "Seu histórico"], ...doPac, ["duvidas", "Dúvidas"], ["conta", "Conta"]];
     // Portal da casa (alinhamento com o Gui, 11/2026): só quatro áreas no menu. As telas de antes viram partes delas.
     if (t === "casa") return [...AREAS_CASA.filter(([a]) => subsDaArea(a).length), ["duvidas", "Dúvidas"], ["conta", "Conta"]];
-    const base = [["inicio", "Comece por aqui"], ["painel", "Painel da operação"], ["datas_portal", "Criar datas"], ["lado_a_lado", "Artista e casa"], ["agenda_casas", "Agenda das casas"], ["curadoria", "Curadoria"], ["casas_cad", "Cadastros de casas"], ["trilhas", "Treinamentos"], ["prontidao", "Prontidão"], ["acompanhamento", "Acompanhamento"], ["convites", "Convites"], ["demanda", "Demanda"], ["documentos", "Contratos e documentos"], ["campanhas", "Campanhas"], ["materiais", "Materiais"], ["base", "Base de conhecimento"], ["metodo", "Método"], ["relatos", "Relatos"]];
+    const base = [["inicio", "Comece por aqui"], ["painel", "Painel da operação"], ["datas_portal", "Criar datas"], ["lado_a_lado", "Artista e casa"], ["agenda_casas", "Agenda das casas"], ["fichas_artistas", "Fichas dos artistas"], ["casas_cad", "Cadastros de casas"], ["trilhas", "Treinamentos"], ["prontidao", "Prontidão"], ["acompanhamento", "Acompanhamento"], ["convites", "Convites"], ["demanda", "Demanda"], ["documentos", "Contratos e documentos"], ["campanhas", "Campanhas"], ["materiais", "Materiais"], ["base", "Base de conhecimento"], ["metodo", "Método"], ["relatos", "Relatos"]];
     if (t === "adm") base.push(["pessoas", "Pessoas"], ["historico", "Histórico de alterações"]);
     // Equipe com área (Gui, Isa, Bruno): menu enxuto, só o que cada área usa no dia a dia, começando por "Hoje".
     if (menuAgrupado()) {
-      const POR_AREA = { agenda: ["datas_portal", "curadoria", "agenda_casas", "documentos", "convites"], operacoes: ["casas_cad", "convites", "documentos", "painel", "trilhas", "materiais"], marketing: ["campanhas", "materiais"] };
+      const POR_AREA = { agenda: ["datas_portal", "fichas_artistas", "agenda_casas", "documentos", "convites"], operacoes: ["casas_cad", "convites", "documentos", "painel", "trilhas", "materiais"], marketing: ["campanhas", "materiais"] };
       const quer = new Set((S.conta.perfil.areas || []).flatMap((a) => POR_AREA[a] || []));
       const pac = doPac.filter(([k]) => k === "datas" && (quer.has("datas_portal") || quer.has("casas_cad")));
       // Convidar (rodada de testes de 21/11/2026): Agenda convida artista, Operações convida casa; Marketing não convida.
@@ -1268,61 +1320,104 @@ const TQConta = (() => {
     if (d.cnpj && !VAL.cnpj(d.cnpj)) add("cnpj", "CNPJ inválido: confira os 14 números");
     if (d.rep_documento && !VAL.doc(d.rep_documento)) add("rep_documento", "CPF ou CNPJ do titular da conta inválido");
     if (d.rep_pix && !VAL.pix(d.rep_pix)) add("rep_pix", "Chave Pix: use CPF, CNPJ, e-mail, celular com DDD ou a chave aleatória");
+    // Ficha do artista (01/12/2026): dados para contrato, Ingresse e logística da turnê.
+    if (d.ct_documento && !VAL.doc(d.ct_documento)) add("ct_documento", "CPF ou CNPJ da parte contratada: CPF (11 números) ou CNPJ (14 números) válido");
+    if (d.ct_cep && !VAL.cep(d.ct_cep)) add("ct_cep", "CEP: 8 números (ex.: 01234-567)");
+    if (d.ct_email && !VAL.email(d.ct_email)) add("ct_email", "E-mail para contato e assinatura: confira o endereço (ex.: nome@email.com)");
+    if (d.repr_cpf && !VAL.cpf(d.repr_cpf)) add("repr_cpf", "CPF do representante legal inválido: confira os 11 números");
+    if (d.pg_pix && !VAL.pix(d.pg_pix)) add("pg_pix", "Chave Pix: use CPF, CNPJ, e-mail, celular com DDD ou a chave aleatória");
+    if (d.ingresse_emails) { const ruins = emailsDe(d.ingresse_emails).filter((x) => !VAL.email(x)); if (ruins.length || !emailsDe(d.ingresse_emails).length) add("ingresse_emails", `E-mails da Ingresse: confira ${ruins.length ? `"${ruins[0]}"` : "os endereços"} (separe por vírgula)`); }
+    const vs = viajantesDe(d), vCpf = vs.find((v) => v.cpf && !VAL.cpf(v.cpf)), vNasc = vs.find((v) => v.nascimento && !/^\d{2}\/\d{2}\/\d{4}$/.test(v.nascimento));
+    if (vCpf) add("viajantes", `Logística: CPF de ${vCpf.nome || "uma pessoa"} inválido (confira os 11 números)`);
+    if (vNasc) add("viajantes", `Logística: data de nascimento de ${vNasc.nome || "uma pessoa"} no formato dd/mm/aaaa`);
     // Mínimo de caracteres: nunca deixa seguir sem (pedido da Marina, 17/11/2026).
     for (const [k, nome, min] of MINIMOS) { const n = String(d[k] ?? "").trim().length; if (n && n < min) add(k, `${nome} precisa de pelo menos ${min} caracteres (agora tem ${n})`); }
-    for (const [k, nome] of [["ouvintes_mensais", "Ouvintes mensais"], ["seguidores_instagram", "Seguidores"], ["integrantes", "Integrantes"], ["capacidade", "Capacidade em pé"], ["capacidade_sentado", "Capacidade sentada"], ["equipe_viagem", "Quantas pessoas viajam"]]) {
+    for (const [k, nome] of [["ouvintes_mensais", "Ouvintes mensais"], ["seguidores_instagram", "Seguidores"], ["integrantes", "Músicos no palco"], ["instrumentos", "Instrumentos"], ["vozes", "Vozes"], ["equipe_total", "Pessoas na equipe"], ["capacidade", "Capacidade em pé"], ["capacidade_sentado", "Capacidade sentada"], ["equipe_viagem", "Quantas pessoas viajam"]]) {
       if (d[k] != null && d[k] !== "" && !(/^\d+$/.test(String(d[k]).trim()))) add(k, `${nome}: só números, sem sinal de menos`);
     }
     return e;
   }
   // Campos de texto livre com mínimo de caracteres (o aviso "Pelo menos N caracteres" aparece embaixo do campo).
-  const MINIMOS = [["release", "Release curto", 200]];
+  const MINIMOS = [["release", "Release", 200]];
   // Marca em vermelho os campos com formato errado (depois de conferirFormato).
   function marcarFormato(raiz, erros) {
     const els = (erros.chaves || []).map((k) => campoVisivel(raiz, k)).filter(Boolean);
     els.forEach((el) => { const det = el.closest("details"); if (det) det.open = true; });
     if (els.length) marcar(els);
   }
+  // Ficha do artista (decisão da Marina com a Isa, 01/12/2026): sem curadoria e sem aprovação. Quem entra no portal já foi
+  // validado pela curadoria (fora do portal) e já aceitou a proposta; a ficha junta o que o time inteiro precisa (handoff
+  // para Operações, Agenda e Marketing) e responde de uma vez as perguntas que voltavam para a Isa. Salva por partes.
+  // Chaves antigas que são o mesmo dado continuam: nome_artistico, integrantes (músicos no palco), necessidades,
+  // rider_link, whatsapp e release. Os campos que saíram (gêneros, links, ouvintes, seguidores, cachê, cidades, campos
+  // da curadoria) continuam guardados no banco: a equipe vê em "Dados antigos" na ficha.
+  // Campos com chave "_..." não são dados da ficha: são blocos de apoio (rider base, envio de arquivo, passo a passo).
+  const RESTRICOES = [["vegetariano", "Vegetariano"], ["vegano", "Vegano"], ["sem_lactose", "Intolerante a lactose"], ["sem_gluten", "Intolerante a glúten"], ["celiaco", "Celíaco"]];
   const F_ARTISTA = [
-    ["Quem é você", [
+    ["Formação musical e parte técnica", "Para a casa e o técnico de som montarem a noite: baixe o rider base do Tranquilo, compare com o seu e envie o seu rider.", [
+      ["_rider_base", "Rider técnico base do Tranquilo", "rider_base"],
+      ["_arq_rider", "Seu rider técnico", "arquivo", "ficha_rider", 0, "PDF ou imagem com o seu rider e o mapa de palco. Se preferir, cole o link logo abaixo."],
+      ["rider_link", "Ou o link do seu rider", "url", null, 0, "Drive, Dropbox ou site."],
+      ["integrantes", "Quantos músicos no palco", "number", null, 1, null, "ex.: 2"],
+      ["instrumentos", "Quantos instrumentos", "number", null, 1, null, "ex.: 3"],
+      ["vozes", "Quantas vozes", "number", null, 1, "Coloque 0 se o show é instrumental.", "ex.: 1"],
+      ["necessidades", "Necessidades específicas", "textarea", null, 0, "O que o show precisa além do rider base: instrumento da casa, ponto de energia, cadeira sem braço, retorno extra…"],
+    ]],
+    ["Equipe", "Quem vem com você. Usamos para o camarim, a lista da portaria e, na turnê, passagens e hospedagem.", [
+      ["equipe_total", "Quantas pessoas na equipe", "number", null, 1, "Músicos e não músicos (ex.: empresária, produtora).", "ex.: 4"],
+      ["equipe_funcoes", "Quem vai além dos músicos", "text", null, 0, null, "ex.: empresária, produtora, técnico de som"],
+      ["restricoes_alimentares", "Restrições alimentares", "multi", RESTRICOES],
+      ["alergias", "Alergias", "text", null, 0, "Alimentos, bebidas ou outras alergias de alguém da equipe."],
+      ["viajantes", "Logística: quem viaja", "viajantes"],
+    ]],
+    ["Ingresse", "Para você acompanhar as vendas dos seus eventos.", [
+      ["_ingresse", "Como acompanhar as vendas", "ingresse_passos"],
+      ["ingresse_emails", "E-mails que vão acompanhar as vendas", "text", null, 1, "Os mesmos e-mails do cadastro na Ingresse. Mais de um: separe por vírgula.", "voce@email.com"],
+    ]],
+    ["Dados para contrato", "Entram no contrato de cada data. CPF/CNPJ, endereço e dados bancários só a Agenda e a administração do Tranquilo veem.", [
       ["nome_artistico", "Nome artístico", "text", null, 1],
-      ["estado", "Estado (UF)", "uf", null, 1],
-      ["cidade_base", "Cidade onde mora", "cidade", "estado", 1, "Escolha o estado e busque a cidade (ou busque direto: Campinas - SP)."],
-      ["generos", "Gêneros e referências", "text", null, 1, "Ex.: MPB, indie, samba. Pode citar até 3 artistas de referência."],
-      ["formato_interesse", "Formato que mais te interessa", "select", [["descubra", "Descubra: noite com 3 artistas em ascensão"], ["apresenta", "Apresenta: show próprio numa data"], ["turne", "Turnê: várias cidades da rede"], ["nao_sei", "Ainda não sei"]], 1],
-      ["release", "Release curto", "textarea", null, 1, "Pelo menos 200 caracteres. Se você for aprovada, ele vai para a sua página no site do Tranquilo."],
-      ["foto", "Link de foto em alta resolução", "url", null, 0, "Drive, Dropbox ou site. Vira a capa da sua página."],
+      ["ct_nome", "Nome completo ou razão social", "text", null, 1],
+      ["ct_documento", "CPF ou CNPJ da parte contratada", "text", null, 1],
+      ["ct_endereco", "Endereço completo", "text", null, 1, "Rua, número, complemento, bairro, cidade e estado."],
+      ["ct_cep", "CEP", "text", null, 1, null, "00000-000"],
+      ["repr_nome", "Representante legal: nome completo", "text", null, 0, "Só se houver (ex.: empresa representada por sócio ou artista menor de idade)."],
+      ["repr_cpf", "Representante legal: CPF", "text"],
+      ["repr_rg", "Representante legal: RG", "text"],
+      ["ct_email", "E-mail para contato e assinatura", "text", null, 1],
+      ["whatsapp", "Telefone/WhatsApp", "text", null, 1, null, "(11) 99999-9999"],
+      ["pg_titular", "Nome do titular da conta ou do Pix", "text", null, 1],
+      ["pg_pix", "Chave Pix", "text", null, 0, "Ou preencha banco, agência e conta."],
+      ["pg_banco", "Banco", "text"], ["pg_agencia", "Agência", "text"], ["pg_conta", "Conta com dígito", "text"],
     ]],
-    ["Música e público", [
-      ["spotify", "Link do Spotify", "url", null, 1],
-      ["youtube", "Link do YouTube", "url"],
-      ["outro_link", "Outro link (Bandcamp, SoundCloud, clipe, show ao vivo)", "url"],
-      ["instagram", "Instagram", "text", null, 1, "@usuario"],
-      ["ouvintes_mensais", "Ouvintes mensais no Spotify", "number"],
-      ["seguidores_instagram", "Seguidores no Instagram", "number"],
-    ]],
-    ["Formato e técnica", [
-      ["formacao", "Formação", "select", [["solo", "Solo"], ["duo", "Duo"], ["trio", "Trio"], ["banda", "Banda"]], 1],
-      ["integrantes", "Pessoas no palco", "number", null, 1],
-      ["rider_tipo", "Seu rider", "select", [["circulavel", "Circulável: cabe na estrutura-base da maioria das casas"], ["condicionado", "Condicionado: só algumas casas atendem"], ["especial", "Produção especial: precisa de estrutura específica"]], 1, "O rider define a rota, não muda a sua proposta artística."],
-      ["rider_link", "Link do rider técnico", "url"],
-      ["tecnico_proprio", "Viaja com técnico de som próprio?", "select", [["nao", "Não"], ["sim", "Sim"]]],
-      ["necessidades", "Necessidades técnicas importantes", "textarea"],
-    ]],
-    ["Circulação", [
-      ["cidades_interesse", "Cidades da rede onde quer tocar", "cidades", null, 1],
-      ["outras_cidades", "Outras cidades", "text"],
-      // "disponibilidade" (observação) saiu da ficha: a disponibilidade é marcada no calendário (pedido da Marina, 18/11/2026).
-      // O valor antigo continua guardado e aparece para a curadoria.
-      ["equipe_viagem", "Quantas pessoas viajam no total", "number"],
-    ]],
-    ["Condições e contato", [
-      ["aceita_bonus", "Topa cachê base com bônus por meta de público?", "select", [["true", "Sim"], ["false", "Prefiro cachê fixo"]], 1, "Modelo usado pelo Tranquilo: um cachê base e um bônus quando o público passa da meta da noite."],
-      ["contato_producao", "Contato de produção ou empresariado", "text", null, 0, "Nome e WhatsApp ou e-mail."],
-      ["whatsapp", "Seu WhatsApp", "text", null, 1],
-      ["aceite", "Autorizo o Tranquilo a usar estes dados para curadoria e operação da rede.", "check", null, 1],
+    ["Material para campanha", "Vai para a página do evento e para a divulgação de cada data.", [
+      ["release", "Release", "textarea", null, 1, "Pelo menos 200 caracteres."],
+      ["_arq_fotos", "Fotos em alta qualidade", "arquivo", "ficha_fotos", 0, "JPG ou PNG em alta resolução. Dá para enviar mais de uma."],
     ]],
   ];
+  // Quantidades que podem ser zero (show instrumental, a cappella).
+  const ZERO_OK = new Set(["vozes", "instrumentos"]);
+  const PAG_BANCO = ["pg_banco", "pg_agencia", "pg_conta"];
+  // Rider técnico base do Tranquilo para o artista baixar: o link fica num lugar só, RIDER_BASE_URL em src/regras.js.
+  const RIDER_BASE_URL = R.RIDER_BASE_URL || "";
+  const INGRESSE_URL = "https://backstage.ingresse.com";
+  // TODO (depois): dar o acesso pela API da Ingresse direto do portal; por enquanto a Agenda libera à mão e marca aqui.
+  const emailsDe = (t) => String(t || "").split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+  const viajantesDe = (d) => (Array.isArray(d?.viajantes) ? d.viajantes : []).map((v, i) => ({ nome: v?.nome || "", cidade: v?.cidade || "", ...((Array.isArray(d.viajantes_docs) && d.viajantes_docs[i]) || {}) }));
+  // Turnê (circulação): o artista está no line-up de uma data futura no formato Turnê (Criar datas ou Notion).
+  const ehTurne = (produto) => R.formatoDe(produto)?.nome === "Turnê";
+  function turnesDoArtista(userId, nome, E) {
+    const hoje = hojeIso(), k = (x) => String(x || "").trim().toLowerCase();
+    if (!E) return eventosDaConta().filter((e) => e.d >= hoje && ehTurne(e.m));
+    const portal = (E.datasP || []).filter((x) => x.status !== "cancelada" && String(x.dia).slice(0, 10) >= hoje && ehTurne(x.produto) && (x.artistas || []).some((a) => (userId && a.user_id === userId) || (nome && k(a.nome) === k(nome)))).map(eventoDoPortal);
+    const notion = (S.pac?.eventos || []).filter((e) => !e.z && e.d >= hoje && ehTurne(e.m) && nome && (e.a || []).some((a) => k(a) === k(nome)));
+    return [...portal, ...notion].sort((a, b) => a.d.localeCompare(b.d));
+  }
+  // Contexto da ficha do artista: turnê e arquivos enviados (rider e fotos). d._ctx vem pronto na tela da equipe.
+  function ctxArtista(d) {
+    if (d?._ctx) return d._ctx;
+    const arqs = S.conta?.arqs || {};
+    return { turne: S.conta?.perfil.tipo === "artista" ? turnesDoArtista().length > 0 : false, arqs: { ficha_rider: (arqs.ficha_rider || []).length, ficha_fotos: (arqs.ficha_fotos || []).length } };
+  }
   // Ficha da unidade, modelo v1 (Gui, Operações, 30/10/2026), Parte 2 "Para preencher": mesmas seções, ordem, títulos,
   // textos de ajuda e opções do documento original (docs/GUI_DOCUMENT_COMPARISON.md). "Sua equipe" vem da Equipe da casa.
   // [título, descrição, campos]; campo = [chave, rótulo, tipo, opções, obrigatório, ajuda, placeholder]
@@ -1394,6 +1489,10 @@ const TQConta = (() => {
   function campo([k, rot, tipo, opts, obrig, ajuda, ph], d, travado, ctx = d) {
     const v = d[k] ?? "", dis = travado === "vazios" ? (vazioV(v) ? "" : " disabled") : travado ? " disabled" : "", req = obrig ? ' <span class="muted">*</span>' : "";
     const aj = ajuda ? `<div class="muted" style="font-size:12px;margin-top:3px">${esc(ajuda)}</div>` : "";
+    if (tipo === "rider_base") return `<div class="fcampo fcampo-largo" data-campo="${k}"><b>${esc(rot)}</b>${riderBaseHtml()}</div>`;
+    if (tipo === "ingresse_passos") return `<div class="fcampo fcampo-largo" data-campo="${k}">${ingresseHtml(S.conta?.insc, ctx)}</div>`;
+    if (tipo === "arquivo") return arquivoFichaHtml(k, rot, opts, ajuda, (S.conta?.arqs || {})[opts] || [], !!dis);
+    if (tipo === "viajantes") return viajantesHtml(ctx, ctxArtista(ctx).turne, !!dis);
     if (tipo === "check") return `<label class="fcheck"><input type="checkbox" data-k="${k}"${String(v) === "true" ? " checked" : ""}${dis}> <span>${esc(rot)}${req}</span></label>`;
     if (tipo === "multi") {
       const sel = new Set(Array.isArray(v) ? v : []);
@@ -1409,12 +1508,47 @@ const TQConta = (() => {
     else if (tipo === "cidade_uf") inp = cidadeUfHtml(`data-k="${k}"`, v, dis);
     else if (tipo === "select") inp = `<select data-k="${k}"${dis}><option value="">Escolha</option>${opts.map(([ov, ot]) => `<option value="${ov}"${String(v) === ov ? " selected" : ""}>${esc(ot)}</option>`).join("")}${v && !opts.some(([ov]) => ov === String(v)) ? `<option value="${esc(v)}" selected>${esc(v)} (resposta anterior)</option>` : ""}</select>`;
     else if (tipo === "textarea") inp = `<textarea data-k="${k}" rows="4"${dis}>${esc(v)}</textarea>`;
-    else inp = `<input data-k="${k}" type="${tipo === "url" ? "url" : /(^|_)email/.test(k) ? "email" : "text"}"${/whatsapp|telefone/.test(k) ? ' inputmode="tel" autocomplete="tel"' : /cpf|cnpj|nascimento|agencia|rep_conta|rep_documento/.test(k) ? ' inputmode="numeric"' : ""} value="${esc(v)}"${tipo === "number" ? ` data-num inputmode="numeric" placeholder="${esc(ph || "ex.: 12.000")}"` : ` maxlength="${k === "release" ? 3000 : 300}"${ph ? ` placeholder="${esc(ph)}"` : ""}`}${dis}>`;
+    else inp = `<input data-k="${k}" type="${tipo === "url" ? "url" : k === "ingresse_emails" ? "text" : /(^|_)email/.test(k) ? "email" : "text"}"${k === "ingresse_emails" ? ' inputmode="email" autocomplete="email"' : /whatsapp|telefone/.test(k) ? ' inputmode="tel" autocomplete="tel"' : /cpf|cnpj|nascimento|agencia|rep_conta|rep_documento|ct_documento|ct_cep|pg_conta/.test(k) ? ' inputmode="numeric"' : ""} value="${esc(v)}"${tipo === "number" ? ` data-num inputmode="numeric" placeholder="${esc(ph || "ex.: 12.000")}"` : ` maxlength="${k === "release" ? 3000 : 300}"${ph ? ` placeholder="${esc(ph)}"` : ""}`}${dis}>`;
     return `<label class="fcampo"><b>${esc(rot)}${req}</b>${inp}${aj}</label>`;
   }
   const vazioV = (v) => v == null || v === "" || v === false || v === "false" || (Array.isArray(v) && !v.length);
-  // Mesma regra do banco (so_preenche_vazios): nada que já tinha resposta muda.
-  const soPreencheVazios = (antes, depois) => Object.entries(antes || {}).every(([k, v]) => vazioV(v) || JSON.stringify(depois?.[k]) === JSON.stringify(v));
+  // ---------- blocos de apoio da ficha do artista ----------
+  function riderBaseHtml() {
+    const tab = `<details style="margin-top:6px"><summary style="font-size:13px">O que toda casa da rede tem (Manual da noite)</summary><table class="t" style="margin-top:6px;font-size:13px"><tbody>${(typeof TQOperacao !== "undefined" ? TQOperacao.RIDER_TECNICO : []).map(([a, b]) => `<tr><td><b>${esc(a)}</b></td><td>${esc(b)}</td></tr>`).join("")}</tbody></table></details>`;
+    return RIDER_BASE_URL ? `<div><a class="btn sm" href="${escHref(RIDER_BASE_URL)}" target="_blank" rel="noopener" download data-rider-base>⬇ Baixar o rider técnico base</a></div>${tab}`
+      : `<div class="muted" style="font-size:13px" data-rider-base-vazio>O rider base ainda não foi publicado. Assim que a equipe publicar, o link aparece aqui.</div>${tab}`;
+  }
+  // Arquivos da própria ficha (rider e fotos): mesma pasta privada dos materiais (<conta>/ficha_rider, <conta>/ficha_fotos).
+  function arquivoFichaHtml(k, rot, pasta, ajuda, fs, dis) {
+    const lista = fs.length ? `<ul class="passos" style="margin:4px 0">${fs.map((f) => `<li><a href="#" data-arquivo="${esc(f.caminho)}">${esc(f.nome.replace(/^\d+-/, ""))}</a>${f.em ? ` <span class="muted" style="font-size:12px">· ${dt(String(f.em).slice(0, 10))}</span>` : ""}</li>`).join("")}</ul>` : `<div class="muted" style="font-size:13px">Nenhum arquivo enviado ainda.</div>`;
+    const aceita = pasta === "ficha_fotos" ? ".jpg,.jpeg,.png,.webp" : ".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx";
+    return `<div class="fcampo fcampo-largo" data-campo="${k}"><b>${esc(rot)}${fs.length ? ` <span class="badge b-good">${fs.length} enviado${fs.length > 1 ? "s" : ""}</span>` : ""}</b>${lista}
+      ${dis ? "" : `<input type="file" data-enviar-arquivo="${pasta}" accept="${aceita}" aria-label="${esc(rot)}"><div class="err" role="status" aria-live="polite" id="arqErr-${pasta}"></div>`}${ajuda ? `<div class="muted" style="font-size:12px;margin-top:3px">${esc(ajuda)}</div>` : ""}</div>`;
+  }
+  // Logística de quem viaja: exigida só na turnê. Uma linha por pessoa; "Adicionar pessoa" cria outra linha.
+  const linhaViajante = (v, i, dis) => `<div class="viaj-linha" data-viaj-linha="${i}">${[["nome", "Nome completo", ""], ["cpf", "CPF", "numeric"], ["rg", "RG", ""], ["nascimento", "Nascimento", "numeric", "dd/mm/aaaa"], ["cidade", "Cidade de origem", ""]]
+    .map(([c, r, im, ph]) => `<label class="fcampo"><b>${r}</b><input data-vj="${c}" maxlength="${c === "nascimento" ? 10 : 120}" value="${esc(v[c] || "")}"${im ? ` inputmode="${im}"` : ""}${ph ? ` placeholder="${ph}"` : ""}${dis ? " disabled" : ""}></label>`).join("")}</div>`;
+  function viajantesHtml(d, turne, dis) {
+    const vs = viajantesDe(d), n = Math.max(vs.length, Math.min(15, +d.equipe_total || 0), 1);
+    const linhas = Array.from({ length: n }, (_, i) => linhaViajante(vs[i] || {}, i, dis)).join("");
+    return `<div class="fcampo fcampo-largo" data-campo="viajantes" data-viajantes><b>Logística: quem viaja${turne ? ' <span class="muted">*</span>' : ""}</b>
+      ${turne ? `<div class="alert warn" style="margin:6px 0" data-turne><b>Você está numa turnê do Tranquilo</b>Para comprarmos passagens e reservar a hospedagem, preencha nome completo, CPF, RG, data de nascimento e cidade de origem de cada pessoa que viaja.</div>`
+        : `<div class="muted" style="font-size:13px;margin:4px 0" data-sem-turne>Só é pedido quando você estiver numa turnê do Tranquilo (o portal avisa aqui). Para data única, pode deixar em branco.</div>`}
+      <div data-viaj-lista>${linhas}</div>${dis ? "" : `<button type="button" class="btn sm ghost" data-viaj-mais style="margin-top:6px">+ Adicionar pessoa</button>`}
+      <div class="muted" style="font-size:12px;margin-top:3px">CPF, RG e data de nascimento só a Agenda e a administração do Tranquilo veem.</div></div>`;
+  }
+  // Ingresse: link, passo a passo curto e a situação do acesso (a equipe libera e marca; o artista vê o aviso).
+  function ingresseHtml(insc, d) {
+    const emails = emailsDe(d?.ingresse_emails ?? insc?.dados?.ingresse_emails), lib = (insc?.ingresse_acesso?.emails || []).map((x) => String(x).toLowerCase());
+    const falta = emails.filter((x) => !lib.includes(x));
+    const sit = !emails.length ? "" : !falta.length ? `<div class="alert good" style="margin:8px 0" data-ingresse-ok><b>✓ Você já consegue acompanhar as vendas</b>A equipe do Tranquilo liberou o acesso na Ingresse para ${esc(emails.join(", "))}. Entre em ${INGRESSE_URL.replace("https://", "")} com esse e-mail.</div>`
+      : `<div class="alert" style="margin:8px 0" data-ingresse-espera><b>Esperando a equipe liberar o acesso</b>Para ${esc(falta.join(", "))}. Quando a equipe liberar, o aviso aparece aqui.</div>`;
+    return `<b>Como acompanhar as vendas na Ingresse</b><ol class="passos" style="margin:6px 0 0;font-size:14px">
+      <li>Crie a sua conta em <a href="${INGRESSE_URL}" target="_blank" rel="noopener">backstage.ingresse.com</a> com o e-mail que vai acompanhar as vendas.</li>
+      <li>Ligue a verificação em duas etapas com o app <b>Google Authenticator</b>: no celular, abra o app, toque em "+" e leia o QR code que a Ingresse mostra. Digite o código de 6 números que aparece no app (ele muda a cada 30 segundos).</li>
+      <li>Se o código não for aceito, confira se a hora do celular está no automático e use o código mais novo. Trocou de celular? Peça para a equipe redefinir.</li>
+      <li>Escreva abaixo os e-mails cadastrados. A equipe do Tranquilo dá o acesso aos seus eventos e avisa aqui.</li></ol>${sit}`;
+  }
   // Formulários longos em partes (pedido da Marina, 18/11/2026): cada seção abre e fecha (abre a primeira incompleta),
   // mostra ✓ quando está completa, tem "Salvar esta parte" e o progresso ("3 de 8 partes completas") fica no topo.
   // "Enviar" só libera com todos os obrigatórios preenchidos e válidos; enquanto isso diz o que falta, com link para o campo.
@@ -1424,13 +1558,22 @@ const TQConta = (() => {
   // O que a tela mostra: na casa, fichas antigas aparecem nos campos novos (valorCasa).
   const dadosVistos = (def, d) => def === F_CASA ? { ...d, ...Object.fromEntries(secoesDe(def).flatMap((s) => s.cs).map(([k]) => [k, valorCasa(d, k)])) } : d;
   // Tudo o que falta para enviar: obrigatórios vazios, formato inválido e, na casa, a conta de repasse (banco, agência e
-  // conta, ou Pix). Obrigatórios = o que a habilitação, a curadoria e o contrato usam (src/contrato.js, doCadastro).
+  // conta, ou Pix). Obrigatórios = o que a habilitação, a operação das datas e o contrato usam (src/contrato.js, doCadastro).
   function pendenciasForm(def, d) {
     const secs = secoesDe(def), lista = [], secDe = (k) => secs.findIndex((s) => s.cs.some((c) => c[0] === k));
     const txt = (k, rot) => { const pre = PREFIXO_PARTE[secs[secDe(k)]?.titulo]; return pre ? `${pre}: ${rot}` : rot; };
     for (const [k, rot, tipo] of camposFaltando(def, d)) lista.push({ k, sec: secDe(k), txt: txt(k, rot), frase: FRASE_FALTA[k] || (tipo === "check" ? `marque "${rot}"` : tipo === "select" ? `responda "${rot}"` : tipo === "cidades" || tipo === "multi" ? `marque ${rot}` : `preencha ${rot}`) });
     if (def === F_CASA && !REPASSE_BANCO.every((k) => !vazioV(d[k])) && vazioV(d.rep_pix))
       lista.push({ k: REPASSE_BANCO.find((k) => vazioV(d[k])), sec: secDe("rep_pix"), txt: "Repasses: banco, agência e conta, ou a chave Pix", frase: "preencha banco, agência e conta, ou a chave Pix" });
+    if (def === F_ARTISTA) {
+      const cx = ctxArtista(d), add = (k, t, frase) => lista.push({ k, sec: secDe(k), txt: t, frase });
+      if (!cx.arqs?.ficha_rider && vazioV(d.rider_link)) add("_arq_rider", "Rider técnico (arquivo ou link)", "envie o seu rider técnico (arquivo) ou cole o link");
+      if (!PAG_BANCO.every((k) => !vazioV(d[k])) && vazioV(d.pg_pix)) add("pg_pix", "Pagamento: chave Pix, ou banco, agência e conta", "preencha a chave Pix, ou banco, agência e conta");
+      if (!vazioV(d.repr_nome) && (vazioV(d.repr_cpf) || vazioV(d.repr_rg))) add(vazioV(d.repr_cpf) ? "repr_cpf" : "repr_rg", "Representante legal: CPF e RG", "preencha CPF e RG do representante legal");
+      if (cx.turne) { const vs = viajantesDe(d); if (!vs.length || vs.some((v) => ["nome", "cpf", "rg", "nascimento", "cidade"].some((c) => !String(v[c] || "").trim())))
+        add("viajantes", "Logística da turnê: nome, CPF, RG, nascimento e cidade de quem viaja", "preencha nome completo, CPF, RG, data de nascimento e cidade de origem de cada pessoa que viaja"); }
+      if (!cx.arqs?.ficha_fotos && vazioV(d.foto)) add("_arq_fotos", "Fotos em alta qualidade", "envie pelo menos uma foto em alta qualidade");
+    }
     const erros = conferirFormato(d);
     erros.forEach((m, i) => { const k = erros.chaves[i], sec = secDe(k); if (sec >= 0 && !lista.some((x) => x.k === k)) lista.push({ k, sec, txt: m, frase: m, formato: true }); });
     return lista.sort((a, b) => a.sec - b.sec);
@@ -1438,7 +1581,7 @@ const TQConta = (() => {
   // Como o item aparece no aviso de "Salvar esta parte" (o resto usa "preencha <rótulo>" ou "marque "<rótulo>"").
   const FRASE_FALTA = { aceite: "marque a autorização de uso dos dados", cidades_interesse: "marque pelo menos uma cidade da rede", cidade_uf: "escolha o estado e a cidade", cidade_base: "escolha a cidade onde mora", estado: "escolha o estado (UF)" };
   // Elemento visível de um campo (a caixa de marcar fica pequena demais: marca a linha toda).
-  const campoVisivel = (raiz, k) => { const el = raiz?.querySelector(`[data-k="${k}"]`) || raiz?.querySelector(`[data-multi="${k}"]`) || (k === "cidades_interesse" ? raiz?.querySelector("[data-cidade]") : null);
+  const campoVisivel = (raiz, k) => { const el = raiz?.querySelector(`[data-k="${k}"]`) || raiz?.querySelector(`[data-multi="${k}"]`) || (k === "cidades_interesse" ? raiz?.querySelector("[data-cidade]") : null) || raiz?.querySelector(`[data-campo="${k}"]`);
     return el && el.type === "checkbox" ? el.closest(".fcheck, .fcidades") || el : el; };
   // Partes que a pessoa salvou com "Salvar esta parte" (contam como completas mesmo sem obrigatório): só neste navegador.
   const chavePartes = () => S.conta ? `tq-partes-${S.conta.perfil.tipo === "casa" ? "casa" : "artista"}-${S.conta.perfil.id}` : "";
@@ -1467,6 +1610,8 @@ const TQConta = (() => {
   const formCasa = (d, travado, proprio = true) => formPartes(F_CASA, d, travado, { proprio, valor: valorCasa, antes: (t) => t === "Dúvidas sobre o Guia" && S.conta?.perfil.tipo === "casa" ? equipeNaFicha() : "" });
   // Bloco acima do botão Enviar: o que falta, cada item com link para o campo.
   const faltaEnviarHtml = (lista) => lista.length ? `<b>Para enviar, falta${lista.length > 1 ? "m" : ""} ${lista.length} ${lista.length > 1 ? "itens" : "item"}:</b> ${lista.map((x) => `<a href="#" data-ir-campo="${esc(x.k)}">${esc(x.txt)}</a>`).join(" · ")}` : "✓ Tudo preenchido. Já dá para enviar.";
+  // Ficha do artista: não tem "enviar" (sem curadoria); diz o que falta para ela ficar completa.
+  const faltaFichaHtml = (lista) => lista.length ? `<b>Para a ficha ficar completa, falta${lista.length > 1 ? "m" : ""} ${lista.length} ${lista.length > 1 ? "itens" : "item"}:</b> ${lista.map((x) => `<a href="#" data-ir-campo="${esc(x.k)}">${esc(x.txt)}</a>`).join(" · ")}` : "✓ Ficha completa. A equipe do Tranquilo já tem tudo o que precisa.";
   const botaoEnviar = (lista, rotulo, explica) => `<div class="falta-enviar${lista.length ? "" : " ok"}" id="faltaEnviar" role="status" aria-live="polite">${faltaEnviarHtml(lista)}</div>${comExplica(`<button class="btn pri" id="enviar" aria-describedby="faltaEnviar"${lista.length ? " disabled" : ""}>${rotulo}</button>`, explica)}`;
   // Cópia das respostas da Ficha (modelo do Gui): só abre o texto pronto; não envia a Ficha nem muda nada nela.
   const botaoCopiaFicha = comExplica(`<button class="btn ghost" id="copiarFicha">Mandar uma cópia das respostas ao Gui</button>`, "Abre o texto pronto para WhatsApp ou e-mail (ou para copiar). Não envia a Ficha nem muda nada nela.");
@@ -1480,12 +1625,14 @@ const TQConta = (() => {
       det.querySelector("[data-parte-res]").textContent = resumoParte(e); });
     const t = raiz.querySelector("[data-prog-txt]"); if (t) t.textContent = `${n} de ${est.length} partes completas`;
     const bar = raiz.querySelector("[data-prog-barra]"); if (bar) bar.style.width = Math.round((n / est.length) * 100) + "%";
-    const f = $("#faltaEnviar"), b = $("#enviar"); if (f && b) { const lista = pendenciasForm(def, d); f.innerHTML = faltaEnviarHtml(lista); f.classList.toggle("ok", !lista.length); b.disabled = !!lista.length; }
+    const ing = def === F_ARTISTA && raiz.querySelector('[data-campo="_ingresse"]'); if (ing) ing.innerHTML = ingresseHtml(S.conta.insc, d);
+    const f = $("#faltaEnviar"), b = $("#enviar"); if (f && (b || def === F_ARTISTA)) { const lista = pendenciasForm(def, d); f.innerHTML = def === F_ARTISTA ? faltaFichaHtml(lista) : faltaEnviarHtml(lista); f.classList.toggle("ok", !lista.length); if (b) b.disabled = !!lista.length; }
   }
   // Leva até o campo (abre a parte, rola, foca e marca em vermelho).
   function irParaCampo(k, marcarErro = true) {
     const raiz = $("#form"); if (!raiz) return;
-    const el = raiz.querySelector(`[data-k="${k}"]`) || raiz.querySelector(`[data-multi="${k}"]`) || (k === "cidades_interesse" ? raiz.querySelector("[data-cidade]") : null);
+    const el = raiz.querySelector(`[data-k="${k}"]`) || raiz.querySelector(`[data-multi="${k}"]`) || (k === "cidades_interesse" ? raiz.querySelector("[data-cidade]") : null)
+      || raiz.querySelector(`[data-campo="${k}"] input, [data-campo="${k}"] a, [data-campo="${k}"]`);
     if (!el) return;
     const det = el.closest("details"); if (det && !det.open) det.open = true;
     if (marcarErro && el.dataset.k) marcar(el.type === "checkbox" ? el.closest(".fcheck") || el : el);
@@ -1531,10 +1678,19 @@ const TQConta = (() => {
     for (const el of raiz.querySelectorAll("[data-multi]")) { const k = el.dataset.multi; d[k] ||= []; if (el.checked) d[k].push(el.value); }
     const cs = [...raiz.querySelectorAll("[data-cidade]")].filter((el) => el.checked).map((el) => el.dataset.cidade);
     if (raiz.querySelector("[data-cidade]")) d.cidades_interesse = cs;
+    // Logística: cada linha preenchida vira uma pessoa; nome e cidade na ficha, CPF/RG/nascimento nos dados sensíveis.
+    if (raiz.querySelector("[data-viajantes]")) {
+      d.viajantes = []; d.viajantes_docs = [];
+      for (const l of raiz.querySelectorAll("[data-viaj-linha]")) {
+        const g = (c) => (l.querySelector(`[data-vj="${c}"]`)?.value || "").trim(), x = { nome: g("nome"), cpf: g("cpf"), rg: g("rg"), nascimento: g("nascimento"), cidade: g("cidade") };
+        if (!Object.values(x).some(Boolean)) continue;
+        d.viajantes.push({ nome: x.nome, cidade: x.cidade }); d.viajantes_docs.push({ cpf: x.cpf, rg: x.rg, nascimento: x.nascimento });
+      }
+    }
     return d;
   }
-  const camposFaltando = (def, d) => def.flatMap((sec) => sec[sec.length > 2 && typeof sec[1] === "string" ? 2 : 1]).filter(([k, , tipo, , obrig]) => obrig && (tipo === "check" ? d[k] !== "true" : tipo === "cidades" ? !(d[k] || []).length : tipo === "number" ? !(+d[k] > 0) : !String(d[k] ?? "").trim()));
-  const faltando = (def, d) => camposFaltando(def, d).map(([, rot]) => rot);
+  const camposFaltando = (def, d) => def.flatMap((sec) => sec[sec.length > 2 && typeof sec[1] === "string" ? 2 : 1]).filter(([k, , tipo, , obrig]) => obrig && (tipo === "check" ? d[k] !== "true" : tipo === "cidades" ? !(d[k] || []).length : tipo === "number" ? (ZERO_OK.has(k) ? !/^\d+$/.test(String(d[k] ?? "").trim()) : !(+d[k] > 0)) : !String(d[k] ?? "").trim()));
+
   // Marca em vermelho os campos obrigatórios vazios e leva a pessoa até o primeiro.
   function marcarFaltando(raiz, def, d) {
     raiz.querySelectorAll(".campo-falta").forEach((el) => el.classList.remove("campo-falta"));
@@ -1548,11 +1704,6 @@ const TQConta = (() => {
   const STATUS_CASA = { rascunho: ["", "Rascunho"], incompleto: ["b-serious", "Faltam dados mínimos"], em_analise: ["b-warn", "Em análise pela equipe"], ajustes: ["b-serious", "Ajustes pedidos"], habilitada: ["b-good", "Habilitada"], suspensa: ["b-crit", "Suspensa"], encerrada: ["b-crit", "Parceria encerrada"] };
   const badge = (m, s) => `<span class="badge ${m[s]?.[0] || ""}">${esc(m[s]?.[1] || s)}</span>`;
   const linhaTempo = (etapas, atual) => `<ol class="tempo">${etapas.map((e, i) => `<li class="${i < atual ? "ok" : i === atual ? "agora" : ""}"><i>${i < atual ? "✓" : i + 1}</i><span>${esc(e)}</span></li>`).join("")}</ol>`;
-  const medidor = (pc) => `<div class="card"><div class="row"><b>Força da inscrição</b><span><b style="font-size:22px">${+pc.score || 0}</b><span class="muted">/100</span> <span class="badge ${pc.faixa === "Prioridade" ? "b-good" : pc.faixa === "Avaliar" ? "b-warn" : "b-serious"}">${esc(pc.faixa)}</span></span></div>
-    <div class="progress" style="margin:10px 0"><i style="width:${Math.max(0, Math.min(100, +pc.score || 0))}%"></i></div>
-    <div class="grid g4" style="gap:6px;font-size:13px">${[["completude", "Perfil completo", 20], ["tracao", "Público", 35], ["tecnica", "Rider", 20], ["circulacao", "Cidades da rede", 15], ["condicoes", "Condições", 10]].map(([k, t, max]) => `<div><span class="muted">${t}</span><br><b>${+pc.detalhe?.[k] || 0}</b>/${max}</div>`).join("")}</div>
-    ${pc.alertas.length ? `<div style="margin-top:8px">${pc.alertas.map((a) => `<span class="pill">${esc(a)}</span>`).join("")}</div>` : ""}</div>`;
-
   function eventosDaConta() {
     const limite = new Date(Date.now() - 5 * 864e5).toISOString().slice(0, 10);
     return [...(S.pac?.eventos || []), ...(S.conta?.datasP || []).map(eventoDoPortal)].filter((e) => !e.z && e.d >= limite).sort((a, b) => a.d.localeCompare(b.d));
@@ -1911,13 +2062,76 @@ const TQConta = (() => {
     if (!Array.isArray(equipe)) return ["b-good", "Habilitada · contrato assinado"];
     return TQEquipe.cobertura(equipe).completa ? ["b-good", "Pronta"] : ["b-serious", "Equipe incompleta"];
   }
-  /** [classe, rótulo] da artista: status da inscrição e, depois de aprovada, o contrato. */
+  /** [classe, rótulo] do artista (01/12/2026, sem curadoria): a ficha e o contrato. Só "encerrada" vem do status. */
   function etapaArtista(i, cts) {
-    if (!i) return ["", "Inscrição não enviada"];
-    if (i.status !== "aprovada") return STATUS_INSC[i.status] || ["", i.status];
-    const e = etapaContratos(cts);
-    if (e === "sem") return ["b-good", "Aprovada · aguardando contrato"];
+    if (!i) return ["", "Ficha não preenchida"];
+    if (i.status === "encerrada") return STATUS_INSC.encerrada;
+    const e = etapaContratos(cts), completa = S.conta?.perfil.tipo === "artista" ? !pendenciasForm(F_ARTISTA, i.dados || {}).length : !pendFichaEq(i).length;
+    if (e === "sem") return completa ? ["b-good", "Ficha completa · sem contrato"] : ["b-serious", "Ficha incompleta"];
     return e === "assinado" ? ["b-good", "Pronta"] : ETAPA_CT[e];
+  }
+  // ---------- ficha do artista para a equipe (handoff, 01/12/2026) ----------
+  const CHAVES_ARTISTA = new Set(secoesDe(F_ARTISTA).flatMap((s) => s.cs.map((c) => c[0])).filter((k) => !k.startsWith("_")));
+  const rotuloArtista = (k) => secoesDe(F_ARTISTA).flatMap((s) => s.cs).find((c) => c[0] === k)?.[1] || ROTULO_ART_ANTIGO[k] || k;
+  const nomeArtista = (i) => i?.perfil?.vinculo_nome || i?.dados?.nome_artistico || i?.perfil?.nome || i?.perfil?.email || "Artista";
+  // E-mails da Ingresse que o artista informou e a equipe ainda não liberou.
+  const ingresseFalta = (i) => { const lib = (i?.ingresse_acesso?.emails || []).map((x) => String(x).toLowerCase()); return emailsDe(i?.dados?.ingresse_emails).filter((x) => !lib.includes(x)); };
+  // Contexto da ficha na tela da equipe: turnê (datas do portal e do Notion) e arquivos enviados (rider e fotos).
+  function ctxEquipe(i) {
+    const fs = (S.eq?.arqs || []).filter((f) => f.user_id === i.user_id);
+    return { turne: turnesDoArtista(i.user_id, nomeArtista(i), S.eq).length > 0, arqs: { ficha_rider: fs.filter((f) => f.evento_id === "ficha_rider").length, ficha_fotos: fs.filter((f) => f.evento_id === "ficha_fotos").length } };
+  }
+  // Quem não lê os dados sensíveis vê só que estão preenchidos (dados.sensiveis_ok, gravado junto com a ficha).
+  function dadosFichaEq(i) {
+    const d = { ...(i?.dados || {}) }, okS = new Set(d.sensiveis_ok || []);
+    for (const k of SENSIVEIS_ARTISTA) if (k !== "viajantes_docs" && vazioV(d[k]) && okS.has(k)) d[k] = "(preenchido)";
+    if (!Array.isArray(d.viajantes_docs) || !d.viajantes_docs.length) d.viajantes_docs = (d.viajantes || []).map((v) => (v?.docs ? { cpf: "•", rg: "•", nascimento: "•" } : {}));
+    d._ctx = ctxEquipe(i); return d;
+  }
+  // Pendências da ficha vistas pela equipe (sem acusar formato do que a pessoa não pode ver).
+  const pendFichaEq = (i) => { const d = dadosFichaEq(i); return pendenciasForm(F_ARTISTA, d).filter((x) => !x.formato || !SENSIVEIS_ARTISTA.includes(x.k) && x.k !== "viajantes"); };
+  const ROTULO_ART_ANTIGO = { cidade_base: "Cidade onde mora", estado: "Estado (UF)", generos: "Gêneros e referências", formato_interesse: "Formato que mais interessa", spotify: "Spotify", youtube: "YouTube", outro_link: "Outro link",
+    instagram: "Instagram", ouvintes_mensais: "Ouvintes mensais", seguidores_instagram: "Seguidores no Instagram", formacao: "Formação", rider_tipo: "Tipo de rider", tecnico_proprio: "Técnico de som próprio",
+    cidades_interesse: "Cidades onde quer tocar", outras_cidades: "Outras cidades", equipe_viagem: "Pessoas que viajam", aceita_bonus: "Cachê base com bônus", cache_minimo: "Cachê mínimo", contato_producao: "Contato de produção",
+    foto: "Link de foto", disponibilidade: "Observação sobre disponibilidade" };
+  function valorArtistaHtml(c, v) {
+    const [k, , tipo, opts] = c;
+    if (vazioV(v)) return '<span class="muted">–</span>';
+    if (tipo === "multi") return esc((Array.isArray(v) ? v : [v]).map((x) => (opts.find(([o]) => o === x) || [, x])[1]).join(", "));
+    if (tipo === "url" || /^https?:\/\//.test(String(v))) return /^https?:\/\//.test(String(v)) ? `<a href="${escHref(v)}" target="_blank" rel="noopener">${esc(v)}</a>` : esc(v);
+    if (SENSIVEIS_ARTISTA.includes(k) && v === "(preenchido)") return '<span class="muted">🔒 preenchido · só Agenda e administração veem</span>';
+    return esc(Array.isArray(v) ? v.join(", ") : v);
+  }
+  // A ficha inteira, só leitura, para quem é da equipe. Agenda: marcar a Ingresse, nota interna, encerrar ou reativar.
+  function fichaArtistaHtml(i) {
+    const d = dadosFichaEq(i), ve = veSensiveis(S.conta.perfil), agenda = temArea("agenda"), adm = S.conta.perfil.tipo === "adm";
+    const pend = pendFichaEq(i), turnes = turnesDoArtista(i.user_id, nomeArtista(i), S.eq), falta = ingresseFalta(i), emails = emailsDe(d.ingresse_emails);
+    const arqs = (pasta) => (S.eq?.arqs || []).filter((f) => f.user_id === i.user_id && f.evento_id === pasta);
+    const arqHtml = (pasta) => { const fs = arqs(pasta); return fs.length ? fs.map((f) => `<a href="#" data-arquivo="${esc(f.caminho)}">${esc(f.nome.replace(/^\d+-/, ""))}</a>`).join("<br>") : '<span class="muted">nenhum arquivo</span>'; };
+    const linha = (c) => {
+      const [k, rot, tipo] = c;
+      if (tipo === "rider_base") return "";
+      if (tipo === "arquivo") return `<dt>${esc(rot)}</dt><dd>${arqHtml(c[3])}</dd>`;
+      if (tipo === "ingresse_passos") return `<dt>Acesso na Ingresse</dt><dd>${!emails.length ? '<span class="muted">o artista ainda não informou os e-mails</span>' : !falta.length ? `<span class="badge b-good">✓ liberado</span>${i.ingresse_acesso?.em ? ` <span class="muted" style="font-size:12px">em ${dt(String(i.ingresse_acesso.em).slice(0, 10))}</span>` : ""}`
+        : `<span class="badge b-warn">a liberar: ${esc(falta.join(", "))}</span>${agenda ? `<div class="barra-acoes" style="margin-top:6px">${comExplica(`<button class="btn sm pri" data-ingresse-marcar="${i.id}">Já dei o acesso na Ingresse</button>`, `Marque depois de liberar ${esc(falta.join(", "))} nos eventos de ${esc(nomeArtista(i))}. O artista vê o aviso "você já consegue acompanhar as vendas".`)}</div>` : ""}`}</dd>`;
+      if (tipo === "viajantes") { const vs = viajantesDe(d).filter((v) => v.nome || v.cidade || v.cpf);
+        return `<dt>${esc(rot)}${turnes.length ? ' <span class="badge b-warn">turnê</span>' : ""}</dt><dd>${vs.length ? `<table class="t" style="font-size:13px"><thead><tr><th>Nome</th><th>Cidade de origem</th>${ve ? "<th>CPF</th><th>RG</th><th>Nascimento</th>" : "<th>Documentos</th>"}</tr></thead><tbody>${vs.map((v) => `<tr><td>${esc(v.nome || "–")}</td><td>${esc(v.cidade || "–")}</td>${ve ? `<td>${esc(v.cpf || "–")}</td><td>${esc(v.rg || "–")}</td><td>${esc(v.nascimento || "–")}</td>` : `<td>${v.cpf ? "🔒 preenchidos" : '<span class="muted">faltam</span>'}</td>`}</tr>`).join("")}</tbody></table>${ve ? "" : '<div class="muted" style="font-size:12px">CPF, RG e nascimento: só Agenda e administração veem.</div>'}` : `<span class="muted">${turnes.length ? "falta preencher (está numa turnê)" : "não preenchida (só é pedida na turnê)"}</span>`}</dd>`; }
+      return `<dt>${esc(rot)}</dt><dd>${valorArtistaHtml(c, d[k])}</dd>`;
+    };
+    const secs = secoesDe(F_ARTISTA).map((s) => `<h3>${esc(s.titulo)}</h3><dl class="kv" data-ficha-parte="${esc(s.titulo)}">${s.cs.map(linha).join("")}</dl>`).join("");
+    const antigos = Object.keys(d).filter((k) => !CHAVES_ARTISTA.has(k) && !SENSIVEIS_ARTISTA.includes(k) && !["sensiveis_ok", "aceite", "_ctx", "viajantes_docs"].includes(k) && !vazioV(d[k]));
+    const antigosHtml = antigos.length ? `<details style="margin-top:10px"><summary>Dados antigos (antes de 01/12/2026)</summary><dl class="kv">${antigos.map((k) => `<dt>${esc(ROTULO_ART_ANTIGO[k] || k)}</dt><dd>${valorArtistaHtml([k, "", "text"], d[k])}</dd>`).join("")}</dl></details>` : "";
+    return `<div class="tag">Ficha do artista · ${badgeEtapa(etapaArtistaEq(S.eq, i))}</div><h2 style="margin-top:4px">${esc(nomeArtista(i))}</h2>
+    <p class="muted">${esc(i.perfil?.email || "")}${i.atualizado_em ? ` · atualizada em ${dt(String(i.atualizado_em).slice(0, 10))}` : ""} · só leitura: quem muda a ficha é o artista${ve ? "" : " · CPF, RG e dados bancários só a Agenda e a administração veem"}</p>
+    ${turnes.length ? `<div class="alert warn" style="margin:8px 0" data-turne><b>Em turnê: ${turnes.length} ${turnes.length === 1 ? "data" : "datas"}</b>${turnes.slice(0, 6).map((e) => `${dt(e.d)} · ${esc(e.c || e.h || "")}`).join("; ")}. A logística de quem viaja é obrigatória.</div>` : ""}
+    ${pend.length ? `<div class="alert" style="margin:8px 0" data-ficha-falta><b>Falta na ficha</b>${esc(pend.map((x) => x.txt).join(" · "))}</div>` : `<div class="alert good" style="margin:8px 0" data-ficha-completa><b>✓ Ficha completa</b></div>`}
+    ${secs}${antigosHtml}
+    ${agenda ? `<h3>Agenda</h3><label class="fcampo"><b>Nota interna (só a equipe vê)</b><textarea id="nota" rows="2">${esc(i.nota_interna || "")}</textarea></label>
+      <label class="fcampo"><b>Mensagem para o artista</b><textarea id="parecer" rows="2" placeholder="Usada ao encerrar a participação">${esc(i.parecer || "")}</textarea></label>
+      ${adm && i.perfil ? `<label class="fcampo"><b>Vincular ao artista da rede (libera métricas)</b>${seletorVinculo(i.perfil)}</label>` : ""}
+      <div class="barra-acoes">${comExplica('<button class="btn" data-decisao="">Salvar nota e mensagem</button>', "Não muda a ficha do artista.")}${ENCERRAR_ATIVO ? (i.status === "encerrada" ? comExplica('<button class="btn" data-decisao="aprovada">Reativar participação</button>', "A ficha volta a ficar aberta para o artista.") : comExplica('<button class="btn" data-decisao="encerrada">Encerrar participação</button>', "Ele perde o acesso às datas e lê a sua mensagem. Pede confirmação antes.")) : ""}</div>`
+      : i.nota_interna ? `<h3>Nota interna</h3><p>${esc(i.nota_interna)}</p>` : ""}
+    <div class="barra-acoes" style="margin-top:10px"><button class="btn sm ghost" data-copiar-ficha title="Copia a ficha (sem CPF, RG e dados bancários). Não muda nada.">Copiar a ficha</button><button class="btn sm ghost" onclick="dlg.close()">Fechar</button></div><div class="err" role="status" aria-live="polite" id="derr"></div>`;
   }
   const badgeEtapa = ([cl, t]) => `<span class="badge ${cl}">${esc(t)}</span>`;
   // Equipe do Tranquilo: contratos e equipe de uma casa ou artista a partir de S.eq.
@@ -1943,7 +2157,9 @@ const TQConta = (() => {
   }
   function telaContrato(c) {
     const si = TQContrato.situacao(c), conferido = !!c.conferido_em, assinado = c.status === "assinado" || conferido, env = arqsNovos(c), deNovo = ctPedidoDeNovo(c);
-    const ant = assinado ? {} : dadosAnteriores(c), trazidos = c.campos.filter((x) => !String(c.dados?.[x.chave] ?? "").trim() && ant[x.chave]);
+    // O que já está na ficha do artista (ou em outro contrato) vem preenchido: ele só confere (pedido da Isa, 01/12/2026).
+    const daFicha = assinado || S.conta.perfil.tipo !== "artista" ? {} : TQContrato.doCadastro(c.campos, "artista", S.conta.insc?.dados, { email: S.conta.perfil.email, nome: S.conta.perfil.vinculo_nome || S.conta.perfil.nome, whatsapp: S.conta.perfil.whatsapp });
+    const ant = assinado ? {} : { ...dadosAnteriores(c), ...daFicha }, trazidos = c.campos.filter((x) => !String(c.dados?.[x.chave] ?? "").trim() && ant[x.chave]);
     const completo = !si.falta, n0 = c.campos.length ? 1 : 0, locCt = assinado ? {} : lerCtLocal(c.id);
     const passo = (n, titulo, corpo, feito) => `<div class="card"><h3 style="margin-top:0">${feito ? "✓ " : `${n}. `}${titulo}</h3>${corpo}</div>`;
     const arqTxt = (f) => `${esc(f.nome.replace(/^\d+-/, ""))}${f.em ? ` · ${dt(f.em.slice(0, 10))}` : ""}`;
@@ -1955,7 +2171,8 @@ const TQConta = (() => {
         : `<p class="sub">O contrato já vai assinado pelo Tranquilo. ${c.campos.length ? "Complete os seus dados, baixe" : "Baixe"} o PDF, assine (à mão ou pelo gov.br) e envie o arquivo assinado aqui.</p>`}
       ${!assinado && c.campos.length ? passo(1, "Seus dados", `<div class="grid g2">${c.campos.map((x) => `<label class="fcampo"><b>${esc(x.rotulo)} <span class="obrig">*</span></b>${campoCt(x, locCt[x.chave] ?? (c.dados?.[x.chave] || ant[x.chave] || ""))}</label>`).join("")}</div>
         ${Object.keys(locCt).length ? `<div class="alert" style="margin:8px 0"><b>Recuperamos o que você tinha digitado</b>Estava guardado neste aparelho e ainda não foi salvo. Confira e toque em "Salvar dados".</div>` : ""}
-        ${trazidos.length ? `<div class="alert" style="margin:8px 0"><b>Trouxemos o que você já informou em outro contrato</b>${esc(trazidos.map((x) => x.rotulo).join(", "))}. Confira e toque em "Salvar dados".</div>` : ""}
+        ${trazidos.length ? `<div class="alert" style="margin:8px 0"><b>Trouxemos o que você já informou na ficha ou em outro contrato</b>${esc(trazidos.map((x) => x.rotulo).join(", "))}. Confira e toque em "Salvar dados".</div>` : ""}
+
         <div class="barra-acoes"><button class="btn${completo && !trazidos.length ? "" : " pri"}" id="ctSalvarDados">Salvar dados</button></div><div class="err" role="status" aria-live="polite" id="ctDadosMsg">${completo ? "✓ Feito: dados salvos." : ""}</div>`, completo) : ""}
       ${assinado ? "" : passo(n0 + 1, "Baixe o contrato", `<p class="muted" style="font-size:14px;margin:0 0 10px">${completo ? "O PDF já sai com os seus dados e a assinatura do Tranquilo." : "Salve os seus dados primeiro: eles entram no PDF."}</p><div class="barra-acoes"><button class="btn${completo && !env.length ? " pri" : ""}" data-ct-ver="${c.id}"${completo ? "" : " disabled"}>Baixar PDF</button></div>`)}
       ${assinado ? "" : passo(n0 + 2, "Assine e envie de volta", `<p class="muted" style="font-size:14px;margin:0 0 10px">Assine no campo indicado no PDF (à mão e escaneie ou fotografe, ou pelo gov.br) e envie o arquivo aqui. Aceita PDF ou foto.</p>
@@ -2206,21 +2423,22 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
       // A pendência mais importante primeiro (pedido da Marina, 18/11/2026): contrato para assinar ou devolvido, depois a trilha.
       return cartaoPropostas() + avisoContratos() + blocoTrilha() + (p.tipo === "casa" ? passosCasa() : passosArtista());
     },
+    // Ficha do artista (01/12/2026): sem curadoria e sem envio. O artista preenche por partes, muda quando quiser e a equipe
+    // inteira vê na hora (dados sensíveis só a Agenda e a adm). Só a participação encerrada fica travada.
     inscricao() {
-      const i = S.conta.insc, trav = i && !["rascunho", "ajustes"].includes(i.status), rec = trav ? null : recuperarLocal(i?.dados || {}), d0 = rec || i?.dados || {};
-      // Inscrição nova já nasce com o que a equipe mandou junto com o convite (pré-ficha pelo Notion, proposta pendente).
-      const sugConv = trav ? {} : Object.fromEntries(doConvitePP("artista").filter(([k, v]) => F_ARTISTA.some(([, cs]) => cs.some((c) => c[0] === k)) && PP()?.vazio(d0[k]) === true && !PP().vazio(v)));
-      // O nome artístico digitado ao criar a conta já vem na inscrição (não pede duas vezes).
-      const d = { ...(trav || d0.nome_artistico ? {} : { nome_artistico: S.conta.perfil.nome || "" }), ...d0, ...sugConv };
-      return `<div class="tag">Inscrição de artista</div><h1>${trav ? "Sua inscrição" : "Inscreva-se na rede"}</h1>
-      <p class="sub">${trav ? "Sua inscrição está com a equipe. Você pode consultar as respostas e preencher o que ficou vazio; o que já foi respondido só muda se a curadoria pedir ajustes." : "Leva uns 10 minutos. O rascunho fica salvo e você pode voltar depois. Ao enviar, a pré-curadoria é automática e o resultado aparece na hora."}</p>
-      ${i?.parecer && i.status === "ajustes" ? `<div class="alert warn"><b>A curadoria pediu ajustes</b>${esc(i.parecer)}</div>` : ""}
-      ${rec || (!trav && S.recuperado === S.conta.perfil.id) ? avisoRecuperado : ""}
-      ${Object.keys(sugConv).length ? `<div class="alert" id="sugConvite"><b>Já deixamos preenchido o que o Tranquilo sabe de você</b>Confira e corrija se precisar: ${esc(Object.keys(sugConv).map((k) => F_ARTISTA.flatMap(([, cs]) => cs).find((c) => c[0] === k)?.[1] || k).join(", "))}. Só fica salvo quando você salvar ou enviar.</div>` : ""}
-      <div id="medidor">${medidor(R.preCuradoria(d))}</div>
-      <div id="form" data-editavel="${trav ? "" : "1"}" style="display:flex;flex-direction:column;gap:12px;margin-top:12px">${formHtml(F_ARTISTA, d, trav ? (i.status === "encerrada" ? true : "vazios") : false)}</div>
-      <section class="card fsec" style="margin-top:12px" id="dispFicha"><h3>Disponibilidade: dias em que você pode tocar</h3>${calendarioArtista()}</section>
-      ${trav ? (i.status === "encerrada" ? "" : `<div class="err" role="status" aria-live="polite" id="ferr"></div><div class="barra-acoes">${comExplica(`<button class="btn pri" id="salvarVazios">Salvar os campos que estavam em branco</button>`, "Vale só para o que você ainda não tinha respondido e já chega à curadoria. O que já foi respondido só muda se a curadoria pedir ajustes.")}</div>`) : `<div class="err" role="status" aria-live="polite" id="ferr"></div><div class="barra-acoes">${botaoEnviar(pendenciasForm(F_ARTISTA, d), "Enviar para a curadoria", "A pré-curadoria sai na hora. Depois a equipe do Tranquilo avalia e responde aqui, em Próximos passos.")}${comExplica(`<button class="btn" id="salvar">Salvar rascunho</button>`, "Guarda para você continuar depois. Ainda não vai para a curadoria.")}</div>`}`;
+      const i = S.conta.insc, enc = i?.status === "encerrada", rec = enc ? null : recuperarLocal(i?.dados || {}), d0 = rec || i?.dados || {};
+      // Ficha nova já nasce com o que a equipe mandou junto com o convite (pré-ficha pelo Notion, proposta pendente).
+      const sugConv = enc ? {} : Object.fromEntries(doConvitePP("artista").filter(([k, v]) => CHAVES_ARTISTA.has(k) && PP()?.vazio(d0[k]) === true && !PP().vazio(v)));
+      // O nome artístico digitado ao criar a conta (ou o do vínculo com a rede) já vem na ficha (não pede duas vezes).
+      const d = { ...(enc || d0.nome_artistico ? {} : { nome_artistico: S.conta.perfil.vinculo_nome || S.conta.perfil.nome || "" }), ...d0, ...sugConv };
+      const pend = enc ? [] : pendenciasForm(F_ARTISTA, d);
+      return `<div class="tag">Minha ficha</div><h1>Sua ficha de artista</h1>
+      <p class="sub">${enc ? "Sua participação na rede foi encerrada. A ficha fica guardada só para consulta." : "Tudo o que a equipe do Tranquilo precisa para as suas datas, num lugar só: formação e rider, equipe, Ingresse, dados do contrato e material de campanha. Faça por partes: o que você digita é salvo sozinho, a equipe vê na hora e você muda quando quiser, sem esperar aprovação."}</p>
+      ${enc ? `<div class="alert crit"><b>Participação encerrada</b>${esc(i.parecer || "Fale com a equipe do Tranquilo se tiver dúvidas.")}</div>` : ""}
+      ${rec || (!enc && S.recuperado === S.conta.perfil.id) ? avisoRecuperado : ""}
+      ${Object.keys(sugConv).length ? `<div class="alert" id="sugConvite"><b>Já deixamos preenchido o que o Tranquilo sabe de você</b>Confira e corrija se precisar: ${esc(Object.keys(sugConv).map((k) => rotuloArtista(k)).join(", "))}. Só fica salvo quando você salvar.</div>` : ""}
+      <div id="form" data-editavel="${enc ? "" : "1"}" style="display:flex;flex-direction:column;gap:12px;margin-top:12px">${formHtml(F_ARTISTA, d, enc)}</div>
+      ${enc ? "" : `<div class="falta-enviar${pend.length ? "" : " ok"}" id="faltaEnviar" role="status" aria-live="polite">${faltaFichaHtml(pend)}</div><div class="err" role="status" aria-live="polite" id="ferr"></div><div class="barra-acoes">${comExplica(`<button class="btn pri" id="salvar">Salvar a ficha</button>`, "Guarda tudo agora. A equipe do Tranquilo vê na hora: não precisa enviar nem esperar aprovação.")}</div>`}`;
     },
     cadastro_casa() {
       const c = S.conta.casa, parceira = S.casaParceira ?? !!c?.ja_parceira;
@@ -2438,10 +2656,10 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
     },
     // ---------- Disponibilidade da artista (banco v24): a artista marca os dias; a Isa cruza com as casas em Criar datas ----------
     disp_artista() {
-      const d = S.conta.insc?.dados || {}, cids = [...(d.cidades_interesse || []), ...(d.outras_cidades ? [d.outras_cidades] : [])];
+      const d = S.conta.insc?.dados || {};
       return `<div class="tag">Disponibilidade</div><h1>Onde e quando você pode tocar</h1>
-      <div class="card" style="margin-bottom:14px"><div class="row"><div><b>Cidades</b><div class="muted" style="font-size:14px">${cids.length ? esc(cids.join(", ")) : "Nenhuma cidade marcada ainda."}</div></div><button class="btn sm" data-ir="inscricao">${cids.length ? "Ver na inscrição" : "Marcar cidades"}</button></div>${d.disponibilidade ? `<div class="muted" style="font-size:13px;margin-top:6px">Observação: ${esc(d.disponibilidade)}</div>` : ""}</div>
-      <h2>Dias</h2>${calendarioArtista()}`;
+      <p class="sub">Para cada cidade, os dias em que você pode tocar. A Isa cruza com a agenda das casas para fechar as datas sem choque.</p>${d.disponibilidade ? `<div class="muted" style="font-size:13px;margin:0 0 10px">Observação antiga: ${esc(d.disponibilidade)}</div>` : ""}
+      ${calendarioArtista()}`;
     },
     // Contratos da conta (artista e casa): todos num lugar, com o pendente primeiro.
     contratos_meus() {
@@ -2754,7 +2972,7 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
       if (!S.hub) carregarHub();
       const blocos = pendenciasEquipe(E, ["operacoes", "agenda", "marketing"]).filter((b) => !b.info);
       const avisos = (E.avisos || []).length;
-      const zerados = [["Conferir contrato assinado", "documentos"], ["Habilitar casas", "casas_cad"], ["Avaliar na curadoria", "curadoria"], ["Preparar contrato da casa", "documentos"], ["Preparar contrato de artista", "documentos"], ["Cobrar reenvio de contrato devolvido", "documentos"], ["Responder pedidos de show", "demanda", avisos]]
+      const zerados = [["Conferir contrato assinado", "documentos"], ["Habilitar casas", "casas_cad"], ["Dar acesso na Ingresse", "fichas_artistas"], ["Preparar contrato da casa", "documentos"], ["Preparar contrato de artista", "documentos"], ["Cobrar reenvio de contrato devolvido", "documentos"], ["Responder pedidos de show", "demanda", avisos]]
         .filter(([t, , n]) => n == null ? !blocos.some((b) => b.acao === t) : !n);
       const atalho = (aba, cor, num, sufixo, titulo, texto, ir) => `<button class="atalho" data-ir="${aba}" style="--cor:${cor}">${num == null ? "" : `<div class="num">${num}<small>${sufixo}</small></div>`}<b>${titulo}</b><p>${texto}</p><span class="ir">${ir} →</span></button>`;
       return `<div class="tag">Comece por aqui</div><h1>${oi}${primeiro ? ", " + esc(primeiro) : ""}</h1>
@@ -2771,28 +2989,30 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
         `<div class="fila">${zerados.map(([t, aba]) => `<button data-ir="${aba}"><span class="q zero">0</span><span>${t}</span></button>`).join("")}</div>`)}</div>` : ""}
 `;
     },
-    curadoria() {
-      const L = S.eq?.insc; if (!L) { carregarEquipe(); return carregando("fila de curadoria"); }
-      const f = S.eqf ||= { status: "em_curadoria", faixa: "", q: "" };
-      let ls = L.filter((i) => !f.status || i.status === f.status).filter((i) => !f.faixa || i.faixa === f.faixa);
-      if (f.q) { const q = f.q.toLowerCase(); ls = ls.filter((i) => JSON.stringify(i.dados).toLowerCase().includes(q)); }
-      const n = (s) => L.filter((i) => i.status === s).length;
-      return `<div class="tag">Curadoria</div><h1>Fila de artistas</h1><p class="sub">Toda inscrição enviada passa pela pré-curadoria automática (pontuação de 0 a 100 e alertas). A equipe decide: aprovar, pedir ajustes ou não seguir.</p>
-      ${filaNotionCuradoria()}
+    // Fichas dos artistas (01/12/2026): o handoff do artista para todo o time, só leitura (quem preenche é o artista).
+    // CPF/RG/banco só a Agenda e a administração veem. Sem curadoria e sem aprovação: a curadoria é feita fora do portal.
+    fichas_artistas() {
+      const L = S.eq?.insc; if (!L) { carregarEquipe(); return carregando("as fichas dos artistas"); }
+      const f = S.faf ||= { q: "", filtro: "" }, ve = veSensiveis(S.conta.perfil);
+      const linhas = L.map((i) => { const pend = pendFichaEq(i), est = estadoPartes(F_ARTISTA, dadosFichaEq(i)); return { ...i, _nome: nomeArtista(i), _pend: pend, _partes: est.filter((e) => e.completa).length, _turne: turnesDoArtista(i.user_id, nomeArtista(i), S.eq), _ing: ingresseFalta(i), _click: "insc:" + i.id }; });
+      const FILTROS = [["", "Todas"], ["pend", "Com pendência"], ["turne", "Em turnê"], ["ingresse", "Ingresse a liberar"]];
+      let ls = linhas.filter((x) => !f.filtro || (f.filtro === "pend" ? x._pend.length : f.filtro === "turne" ? x._turne.length : x._ing.length));
+      if (f.q) { const q = f.q.toLowerCase(); ls = ls.filter((x) => (x._nome + " " + JSON.stringify(x.dados || {})).toLowerCase().includes(q)); }
+      const n = (k) => linhas.filter((x) => k === "pend" ? x._pend.length : k === "turne" ? x._turne.length : k === "ingresse" ? x._ing.length : true).length;
+      return `<div class="tag">Artistas</div><h1>Fichas dos artistas</h1>
+      <p class="sub">A ficha de cada artista para todo o time: formação e rider, equipe e restrições alimentares, logística da turnê, Ingresse, contrato e material de campanha. Só leitura: quem preenche é o próprio artista, e a ficha muda na hora, sem aprovação. ${ve ? "Você vê também CPF, RG e dados bancários (Agenda e administração)." : "CPF, RG e dados bancários só a Agenda e a administração veem."}</p>
       ${blocoPropostas("artista")}
       ${blocoPreFichas("artista")}
-      <div class="stats">${kpi(n("em_curadoria"), "aguardando curadoria")}${kpi(n("ajustes"), "com ajustes pedidos")}${kpi(n("aprovada"), "aprovadas")}${kpi(n("rascunho"), "rascunhos não enviados")}</div>
-      <div class="filters"><select id="eqStatus" aria-label="Filtrar por status"><option value="">Todos os status (${L.length})</option>${Object.entries(STATUS_INSC).map(([k, [, t]]) => `<option value="${k}"${f.status === k ? " selected" : ""}>${t} (${n(k)})</option>`).join("")}</select>
-      <select id="eqFaixa" aria-label="Filtrar por faixa"><option value="">Todas as faixas</option>${["Prioridade", "Avaliar", "Abaixo do corte"].map((x) => `<option value="${x}"${f.faixa === x ? " selected" : ""}>${x} (${L.filter((i) => i.faixa === x).length})</option>`).join("")}</select><input id="eqQ" placeholder="Buscar nome, cidade, gênero" value="${esc(f.q)}"></div>
-      ${tabela("curad", [
-        { t: "Artista", v: (i) => i.dados.nome_artistico, h: (i) => `<b>${esc(i.dados.nome_artistico || "(sem nome)")}</b><div class="muted" style="font-size:12px">${esc(i.dados.cidade_base || "")} ${esc(i.dados.estado || "")} · ${esc(i.dados.generos || "")}</div>` },
-        { t: "Pontuação", n: 1, v: (i) => i.score, h: (i) => `<b>${i.score ?? "–"}</b>` },
-        { t: "Faixa", v: (i) => i.faixa, h: (i) => i.faixa ? `<span class="badge ${i.faixa === "Prioridade" ? "b-good" : i.faixa === "Avaliar" ? "b-warn" : "b-serious"}">${esc(i.faixa)}</span>` : "–" },
-        { t: "Formato", v: (i) => i.dados.formato_interesse },
-        { t: "Alertas", v: (i) => (i.alertas || []).length, h: (i) => (i.alertas || []).map((a) => `<span class="pill">${esc(a)}</span>`).join("") || "–" },
-        { t: "Status", v: (i) => i.status, h: (i) => badgeEtapa(etapaArtistaEq(S.eq, i)) },
-        { t: "Enviada", v: (i) => i.enviado_em || "", h: (i) => i.enviado_em ? dt(i.enviado_em.slice(0, 10)) : "–" },
-      ], ls.map((i) => ({ ...i, _click: "insc:" + i.id })), { i: 1, dir: -1 }, L.length ? null : vazio("A fila está vazia", "Quando uma artista enviar a inscrição, ela chega aqui com a pré-curadoria pronta. Para chamar artistas que já estão na rede, use Convites.", `<button class="btn" data-ir="convites">Abrir convites</button>`, "curadoria"))}`;
+      <div class="stats">${kpi(linhas.length, "fichas")}${kpi(n("pend"), "com pendência")}${kpi(n("turne"), "em turnê")}${kpi(n("ingresse"), "esperando acesso na Ingresse")}</div>
+      <div class="filters"><select id="faFiltro" aria-label="Filtrar fichas">${FILTROS.map(([k, t]) => `<option value="${k}"${f.filtro === k ? " selected" : ""}>${t} (${n(k)})</option>`).join("")}</select><input id="faQ" placeholder="Buscar nome ou o que estiver na ficha" value="${esc(f.q)}"></div>
+      ${tabela("fichasArt", [
+        { t: "Artista", v: (x) => x._nome, h: (x) => `<b>${esc(x._nome)}</b>${x.perfil?.email ? `<div class="muted" style="font-size:12px">${esc(x.perfil.email)}</div>` : ""}` },
+        { t: "Ficha", n: 1, v: (x) => x._partes, h: (x) => `<span class="badge ${x._pend.length ? "b-warn" : "b-good"}">${x._partes} de 5 partes</span>${x._pend.length ? `<div class="muted" style="font-size:12px">falta: ${esc(x._pend.slice(0, 3).map((p) => p.txt).join(", ").toLowerCase())}${x._pend.length > 3 ? ` e mais ${x._pend.length - 3}` : ""}</div>` : ""}` },
+        { t: "Turnê", v: (x) => x._turne.length, h: (x) => x._turne.length ? `<span class="badge b-warn">turnê · ${x._turne.length} ${x._turne.length === 1 ? "data" : "datas"}</span>` : "–" },
+        { t: "Ingresse", v: (x) => x._ing.length, h: (x) => x._ing.length ? `<span class="badge b-warn">liberar ${x._ing.length} e-mail${x._ing.length > 1 ? "s" : ""}</span>` : emailsDe(x.dados?.ingresse_emails).length ? '<span class="badge b-good">✓ liberado</span>' : "–" },
+        { t: "Situação", v: (x) => x.status, h: (x) => badgeEtapa(etapaArtistaEq(S.eq, x)) },
+        { t: "Atualizada", v: (x) => x.atualizado_em || "", h: (x) => x.atualizado_em ? dt(String(x.atualizado_em).slice(0, 10)) : "–" },
+      ], ls, { i: 1, dir: 1 }, L.length ? null : vazio("Nenhuma ficha ainda", "Quando um artista convidado entrar no portal e preencher a ficha, ela aparece aqui. Para chamar artistas que já fecharam com o Tranquilo, use Convidar.", `<button class="btn" data-ir="convites">Abrir convites</button>`, "fichas_artistas"))}`;
     },
     casas_cad() {
       const L = S.eq?.casas; if (!L) { carregarEquipe(); return carregando("cadastros de casas"); }
@@ -3006,36 +3226,28 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
     },
   };
 
+  // Próximos passos do artista (01/12/2026): sem curadoria e sem aprovação. Quem entra já fechou com o Tranquilo: a ficha
+  // (por partes, muda quando quiser), a logística quando está numa turnê, o aviso da Ingresse e o passo a passo de cada data.
   function passosArtista() {
-    const p = S.conta.perfil, i = S.conta.insc, evs = eventosDaConta();
-    const etapas = ["Inscrição", "Pré-curadoria", "Curadoria", "Aprovada", "Proposta de data", "Contrato e repasse da data", "Pré-show", "Show", "Pós-show"];
-    let etapa = 0, agora = "";
-    if (!i || i.status === "rascunho") {
-      const falta = faltando(F_ARTISTA, i?.dados || {});
-      agora = `<div class="alert warn"><b>Complete e envie sua inscrição</b>${falta.length ? `Faltam ${falta.length} campos obrigatórios. O rascunho fica salvo: dá para fazer em partes.` : "Está tudo preenchido: falta só enviar."}<div class="barra-acoes" style="margin-top:12px"><button class="btn pri" data-ir="inscricao">Abrir inscrição →</button></div></div>`;
-    } else if (i.status === "ajustes") {
-      agora = `<div class="alert warn"><b>A curadoria pediu ajustes</b>${esc(i.parecer || "")}<div class="barra-acoes" style="margin-top:12px"><button class="btn pri" data-ir="inscricao">Editar e reenviar →</button></div></div>`;
-    } else if (i.status === "em_curadoria") {
-      etapa = 2; agora = `<div class="alert"><b>Sua inscrição está com a curadoria</b>A equipe avalia por ordem de chegada e a resposta aparece aqui. Enquanto isso, nada a fazer.</div>${medidor({ score: i.score, faixa: i.faixa, detalhe: i.score_detalhe, alertas: i.alertas || [] })}`;
-    } else if (i.status === "reprovada" || i.status === "reprovada_pre") {
-      etapa = 2; agora = `<div class="alert crit"><b>Desta vez a inscrição não seguiu</b>${esc(i.parecer || "A curadoria não abriu datas para este momento.")}</div>`;
-    } else if (i.status === "aprovada") {
-      const futuras = evs.filter((e) => e.d >= hojeIso());
-      // Com data marcada, "Contrato e repasse" só fica ✓ quando o contrato da data foi assinado (ou o arquivo assinado chegou).
-      const ctFeito = meusContratos().some((c) => c.status === "assinado" || arqsContrato(c).length);
-      etapa = futuras.length ? (ctFeito ? 6 : 5) : evs.length ? 8 : 4;
-      if (!p.codigo_acesso && !evs.length) agora = `<div class="alert good"><b>Você foi aprovada na rede${i.parecer ? "" : "!"}</b>${esc(i.parecer || "")} Próximo passo: a equipe propõe datas e cidades. Quando a primeira data for confirmada, os passos de cada show aparecem aqui.</div>
-        <div class="card"><b>Enquanto isso</b><ul class="passos"><li>Confira se o release, a foto e os links estão atualizados: eles vão para a sua página no site do Tranquilo.</li><li>Mantenha a disponibilidade e as cidades de interesse em dia.</li><li>Se a equipe te mandou um código de acesso, vincule na aba Conta.</li></ul></div>`;
-      else if (!evs.length) agora = `<div class="alert good"><b>Aprovada e vinculada como ${esc(p.vinculo_nome)}</b>Nenhuma data em andamento agora. Quando uma data for confirmada, os passos aparecem aqui.</div>`;
-    }
-    // Artista que já é da rede (vinculada, com datas) não precisa de inscrição: o aviso de inscrição sai.
-    if (p.codigo_acesso && evs.length && (!i || ["rascunho", "aprovada"].includes(i.status))) { etapa = Math.max(etapa, 6); if (!i || i.status === "rascunho") agora = ""; }
-    const comoFunciona = etapa < 2 ? dobra("art-como", "Como funciona", "3 etapas: inscrição, curadoria e datas", `<div class="grid g3">${[["1", "Inscrição", "Release, links, rider e as cidades onde quer tocar. A pré-curadoria mostra na hora a força da inscrição."], ["2", "Curadoria", "A equipe do Tranquilo avalia e responde por aqui: aprovada, ajustes ou não seguiu desta vez."], ["3", "Datas", "Com a data confirmada, cada show ganha um passo a passo com prazos, do material de divulgação ao pós-show."]].map(([n, t, x]) => `<div class="card"><div class="kpi"><div class="v" style="color:var(--violet)">${n}</div></div><h3 style="margin-top:12px">${t}</h3><p class="muted" style="margin:0">${x}</p></div>`).join("")}</div>`, { classe: "como-func" }) : "";
-    const et = i?.status === "aprovada" ? etapaArtista(i, meusContratos()) : null;
-    return `<div class="tag">Artista</div><h1>Olá, ${esc(p.nome || i?.dados?.nome_artistico || "")}</h1>
-    <p class="sub">Aqui fica o que você precisa fazer em cada etapa, do cadastro ao pós-show.</p>
-    ${et ? `<div class="card row" style="margin-bottom:12px" id="etapaConta"><span><b>Sua situação</b> ${badgeEtapa(et)}</span>${/Contrato (enviado|devolvido)/.test(et[1]) ? `<button class="btn sm pri" data-ir="contratos_meus">Abrir o contrato</button>` : ""}</div>` : ""}
-    ${linhaTempo(etapas, etapa)}${agora}${comoFunciona}
+    const p = S.conta.perfil, i = S.conta.insc, evs = eventosDaConta(), d = i?.dados || {};
+    const ola = `<div class="tag">Artista</div><h1>Olá, ${esc(p.nome || d.nome_artistico || "")}</h1>`;
+    if (i?.status === "encerrada") return `${ola}<div class="alert crit" id="etapaConta"><b>Participação encerrada</b>${esc(i.parecer || "Fale com a equipe do Tranquilo se tiver dúvidas.")}</div>`;
+    const etapas = ["Ficha", "Data confirmada", "Contrato", "Pré-show", "Show", "Pós-show"];
+    const est = estadoPartes(F_ARTISTA, d), nOk = est.filter((e) => e.completa).length, pend = pendenciasForm(F_ARTISTA, d);
+    const futuras = evs.filter((e) => e.d >= hojeIso()), ctFeito = meusContratos().some((c) => c.status === "assinado" || arqsContrato(c).length);
+    const etapa = futuras.length ? (ctFeito ? 3 : 2) : evs.length ? 5 : pend.length ? 0 : 1;
+    const ficha = pend.length ? `<div class="alert warn" id="fichaPendente"><b>Complete a sua ficha (${nOk} de ${est.length} partes)</b>Falta: ${pend.slice(0, 4).map((x) => esc(x.txt)).join(" · ")}${pend.length > 4 ? ` e mais ${pend.length - 4}` : ""}. Com a ficha completa, a equipe tem tudo o que precisa e não precisa te perguntar pelo WhatsApp.<div class="barra-acoes" style="margin-top:12px"><button class="btn pri" data-ir="inscricao">Abrir a ficha →</button></div></div>`
+      : `<div class="alert good" id="fichaCompleta"><b>✓ Ficha completa</b>A equipe do Tranquilo já tem o que precisa. Mudou a formação, a equipe ou os dados do contrato? É só atualizar a ficha: vale na hora, sem aprovação.</div>`;
+    const turnes = turnesDoArtista(), logistica = turnes.length && pend.some((x) => x.k === "viajantes") ? `<div class="alert warn" data-turne-aviso><b>Turnê: falta a logística de quem viaja</b>Você está na turnê do Tranquilo (${turnes.slice(0, 4).map((e) => `${dt(e.d)} · ${esc(e.c || e.h || "")}`).join("; ")}). Preencha nome completo, CPF, RG, data de nascimento e cidade de origem de cada pessoa que viaja, na parte Equipe da ficha.<div class="barra-acoes" style="margin-top:10px"><button class="btn" data-ir-ficha="viajantes">Preencher a logística →</button></div></div>` : "";
+    const emails = emailsDe(d.ingresse_emails), falta = ingresseFalta(i);
+    const ing = !emails.length ? "" : !falta.length ? `<div class="alert good" data-ingresse-ok><b>✓ Você já consegue acompanhar as vendas</b>A equipe liberou o acesso na Ingresse para ${esc(emails.join(", "))}. Entre em backstage.ingresse.com com esse e-mail.</div>`
+      : `<div class="alert" data-ingresse-espera><b>Ingresse: esperando a equipe liberar o acesso</b>Para ${esc(falta.join(", "))}. Quando a equipe liberar, o aviso aparece aqui e na ficha.</div>`;
+    const semData = evs.length ? "" : `<div class="card" style="margin-top:12px"><b>Próximo passo</b><p class="muted" style="margin:6px 0 0">A equipe do Tranquilo fecha as datas com você. Quando a data for confirmada, o passo a passo de cada show aparece aqui, com prazo. Enquanto isso, mantenha a ficha e a disponibilidade em dia.</p></div>`;
+    const et = etapaArtista(i, meusContratos());
+    return `${ola}
+    <p class="sub">Aqui fica o que você precisa fazer em cada etapa, da ficha ao pós-show.</p>
+    <div class="card row" style="margin-bottom:12px" id="etapaConta"><span><b>Sua situação</b> ${badgeEtapa(et)}</span>${/Contrato (enviado|devolvido)/.test(et[1]) ? `<button class="btn sm pri" data-ir="contratos_meus">Abrir o contrato</button>` : ""}</div>
+    ${linhaTempo(etapas, etapa)}${ficha}${logistica}${ing}${semData}
     ${evs.length ? `<h2>Suas datas</h2><p class="sub">Passo a passo de cada show, com prazo contado a partir da data. Marque o que já fez: a equipe acompanha por aqui.</p>${painelConta(evs, "artista")}<div class="list">${evs.map((e) => blocoPassos(e, "artista")).join("")}</div>` : ""}`;
   }
   // Parte 1 da Ficha (Sua unidade): textos do modelo v1 e os combinados desta casa, registrados pela Central.
@@ -3338,21 +3550,10 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
   // ---------- fichas para a equipe ----------
   function fichaInscricao(id) {
     const i = S.eq.insc.find((x) => x.id === id); if (!i) return;
-    const d = i.dados, adm = S.conta.perfil.tipo === "adm";
-    const futurasArt = (S.pac?.eventos || []).filter((e) => !e.z && e.d >= hojeIso() && (e.a || []).some((n) => n.toLowerCase() === String(d.nome_artistico || "").toLowerCase()));
-    const resp = F_ARTISTA.map(([t, cs]) => `<h3>${esc(t)}</h3><dl class="kv">${cs.map(([k, rot, tipo, opts]) => { let v = d[k]; if (tipo === "select") v = (opts.find(([o]) => o === v) || [, v])[1]; if (tipo === "cidades") v = (v || []).join(", "); if (tipo === "check") v = v === "true" ? "Sim" : "Não"; const link = tipo === "url" && v ? `<a href="${escHref(v)}" target="_blank" rel="noopener">${esc(v)}</a>` : esc(v || "–"); return `<dt>${esc(rot)}</dt><dd>${link}</dd>`; }).join("")}</dl>`).join("")
-      + (d.disponibilidade ? `<h3>Observação antiga sobre a disponibilidade</h3><p>${esc(d.disponibilidade)}</p>` : "");
-    $("#dlgIn").innerHTML = `<div class="tag">Inscrição · ${badgeEtapa(etapaArtistaEq(S.eq, i))}</div><h2 style="margin-top:4px">${esc(d.nome_artistico || "(sem nome)")}</h2><p class="muted">${esc(i.perfil?.email || "")}${i.enviado_em ? ` · enviada em ${dt(i.enviado_em.slice(0, 10))}` : ""}</p>
-    ${medidor({ score: i.score ?? 0, faixa: i.faixa || "–", detalhe: i.score_detalhe || { completude: 0, tracao: 0, tecnica: 0, circulacao: 0, condicoes: 0 }, alertas: i.alertas || [] })}
-    ${futurasArt.length ? `<div class="alert warn" style="margin:8px 0"><b>${futurasArt.length} data${futurasArt.length > 1 ? "s" : ""} futura${futurasArt.length > 1 ? "s" : ""} na agenda ${A_VALIDAR_HTML}</b>${futurasArt.map((e) => `${dt(e.d)} · ${esc(e.c)}`).join("; ")}. Para encerrar, cancele essas datas no Notion (Eventos e Line-up): o portal não altera o Notion.</div>` : ""}
-    <details style="margin:10px 0"><summary>Ver as respostas da inscrição</summary>${resp}</details>
-    <h3>Decisão</h3><label class="fcampo"><b>Mensagem para a artista</b><textarea id="parecer" rows="3">${esc(i.parecer || "")}</textarea></label>
-    <label class="fcampo"><b>Nota interna (só a equipe vê)</b><textarea id="nota" rows="2">${esc(i.nota_interna || "")}</textarea></label>
-    ${adm && i.perfil ? `<label class="fcampo"><b>Vincular à artista da rede (libera métricas)</b>${seletorVinculo(i.perfil)}</label>` : ""}
-    <div class="barra-acoes">${!temArea("agenda") ? soArea("agenda") : (i.status === "aprovada" ? '<span class="badge b-good" style="align-self:center">✓ já aprovada</span>' : comExplica('<button class="btn pri" data-decisao="aprovada">Aprovar a artista</button>', "Ela lê a sua mensagem e passa a marcar onde e quando pode tocar.")) + (["aprovada", "encerrada"].includes(i.status) ? "" : comExplica('<button class="btn" data-decisao="ajustes">Pedir ajustes à artista</button>', "A inscrição volta para ela corrigir, com a sua mensagem.") + comExplica('<button class="btn" data-decisao="reprovada">Não seguir agora</button>', "Encerra a inscrição; ela lê a sua mensagem. Pede confirmação antes.")) + (ENCERRAR_ATIVO && i.status === "aprovada" ? comExplica(`<button class="btn" data-decisao="encerrada">Encerrar participação</button>`, "Ela perde o acesso às datas. Pede confirmação antes.") : "")}</div>
-    <div class="barra-acoes" style="margin-top:10px"><button class="btn sm ghost" data-copiar-ficha title="Copia as respostas da inscrição. Não muda nada.">Copiar as respostas</button><button class="btn sm ghost" onclick="dlg.close()">Fechar sem decidir</button></div><div class="err" role="status" aria-live="polite" id="derr"></div>`;
-    $("#dlg").dataset.alvo = "insc:" + id; $("#dlg").showModal();
+    $("#dlgIn").innerHTML = fichaArtistaHtml(i);
+    $("#dlg").dataset.alvo = "insc:" + id; if (!$("#dlg").open) $("#dlg").showModal();
   }
+
   function fichaCasa(id) {
     const c = S.eq.casas.find((x) => x.id === id); if (!c) return;
     const d = c.dados, adm = S.conta.perfil.tipo === "adm", pend = semDiasSemana(c.pendencias || R.pendenciasCasa(d));
@@ -3413,7 +3614,7 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
     const modo = S.entrada || "entrar";
     const demo = avisoConta();
     const tipoSel = S.tipoNovo || "artista";
-    const email = modo === "criar" ? `<h3>Criar conta</h3><p class="dica">Leva um minuto. Depois você completa a inscrição ou a ficha da casa no seu ritmo.</p>
+    const email = modo === "criar" ? `<h3>Criar conta</h3><p class="dica">Leva um minuto. Depois você completa a sua ficha (artista) ou a ficha da casa no seu ritmo.</p>
       ${S.conviteEquipe ? "" : `<div class="seg" role="radiogroup" aria-label="Tipo de conta"><label><input type="radio" name="tipoNovo" value="artista"${tipoSel === "artista" ? " checked" : ""}> Sou artista</label><label><input type="radio" name="tipoNovo" value="casa"${tipoSel === "casa" ? " checked" : ""}> Tenho uma casa</label></div>`}
       ${S.conviteEquipe ? `<div class="alert good" style="margin:8px 0"><b>Você foi convidada para a equipe de uma casa da Rede</b>Crie a sua senha: ao entrar, você vê só o que é da sua função.</div>` : ""}
       <label class="fcampo"><b>${S.conviteEquipe ? "Seu nome" : tipoSel === "casa" ? "Seu nome (responsável pela casa)" : "Nome artístico"}</b><input id="enome" autocomplete="name"></label>
@@ -3807,13 +4008,15 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
   // Artista (v29): para cada cidade que ele escolheu, os dias da semana em que pode tocar ali; "Qualquer cidade" vale para todas.
   function blocoSemanaCidades() {
     const d = S.conta.insc?.dados || {}, eu = S.conta.perfil.id;
-    const cids = [...new Set([...(d.cidades_interesse || []), d.cidade_base, ...String(d.outras_cidades || "").split(/[,;]/)].map((x) => String(x || "").trim()).filter(Boolean))];
+    // As cidades saíram da ficha (01/12/2026): vêm do que já foi marcado aqui, das respostas antigas e das que a pessoa acrescenta.
+    const cids = [...new Map([...(d.cidades_interesse || []), d.cidade_base, ...String(d.outras_cidades || "").split(/[,;]/), ...(S.sem || []).filter((x) => x.user_id === eu && x.cidade).map((x) => x.cidade), ...(S.cidExtra || [])]
+      .map((x) => String(x || "").trim()).filter(Boolean).map((x) => [x.toLowerCase(), x])).values()];
     const linha = (cid) => { const dias = semanaDe(S.sem, cid ? { userId: eu, cidade: cid } : { userId: eu, soGeral: true }).filter((n) => cid ? (S.sem || []).some((x) => x.user_id === eu && x.cidade && x.cidade.toLowerCase() === cid.toLowerCase() && (x.dias || []).map(Number).includes(n)) : true);
       return `<div class="sem-cid"><b>${cid ? esc(cid) : "Qualquer cidade"}</b><div class="fcidades">${SEM.map(([n, t]) => `<label><input type="checkbox" data-sem="artista" data-cid="${esc(cid)}" value="${n}"${dias.includes(n) ? " checked" : ""}> ${t}</label>`).join("")}</div></div>`; };
     return `<div class="card" style="margin:0 0 12px"><b>Dias da semana em cada cidade</b>
       <p class="muted" style="font-size:13px;margin:4px 0 8px">Para cada cidade, marque os dias em que você pode tocar lá (ex.: São Paulo seg, ter e qua; Campinas ter e qua; BH qui ou sex). "Qualquer cidade" vale para todas. A Isa cruza isso com as casas de cada cidade. Exceções (um dia bloqueado ou liberado) você ajusta em "Ajustar uma data", abaixo do calendário.</p>
       ${cids.map(linha).join("")}${linha("")}
-      ${cids.length ? "" : `<p class="muted" style="font-size:13px">Marque as cidades onde quer tocar na sua ficha para aparecerem aqui.</p>`}
+      <div class="row" style="gap:8px;margin-top:8px;justify-content:flex-start"><input id="semNovaCid" maxlength="120" placeholder="Outra cidade (ex.: Campinas - SP)" aria-label="Acrescentar uma cidade" style="max-width:280px"><button type="button" class="btn sm" data-sem-add-cid>Acrescentar cidade</button></div>
       <div class="err" role="status" aria-live="polite" id="semErr"></div></div>`;
   }
   // ---------- exceções ao padrão semanal (pedido da Marina, 18/11/2026) ----------
@@ -3978,21 +4181,17 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
       for (const e of futuros.filter((x) => !x.portal && x.d <= mais(60))) for (const nome of e.a || []) {
         if (vistos.has(k(nome))) continue; vistos.add(k(nome));
         const pf = pfDe("artista", "n:" + PF().chave(nome)), sit = pf ? situacaoPF("artista", pf, E) : null;
-        if (sit?.ficha) { const falta = ["whatsapp", "contato_producao"].filter((c) => PP().vazio(sit.ficha.dados?.[c])); if (falta.length) pedir.push({ abrir: "insc:" + sit.ficha.id, quem: nome, onde: e.h || e.c || "", quando: e.d, ev: comNomeReal(e), extra: "falta para o contrato: " + falta.map((c) => PP().rotulo("artista", c).toLowerCase()).join(", ") }); continue; }
+        if (sit?.ficha) { const falta = pendFichaEq(sit.ficha).filter((x) => secoesDe(F_ARTISTA)[x.sec]?.titulo === "Dados para contrato"); if (falta.length) pedir.push({ abrir: "insc:" + sit.ficha.id, quem: nome, onde: e.h || e.c || "", quando: e.d, ev: comNomeReal(e), extra: "falta para o contrato: " + esc(falta.map((x) => x.txt).join(", ").toLowerCase()) }); continue; }
         pedir.push({ abrir: pf ? `pf:artista|${refPF(pf)}` : "ev:" + e.id, quem: nome, onde: e.h || e.c || "", quando: e.d, ev: comNomeReal(e), extra: sit ? (sit.prop ? "pedido enviado, aguardando a artista" : sit.txt) : "sem conta no portal" });
       }
-      bloco("Convidar artista e pedir os dados", "Artista no line-up de uma data do Notion (60 dias) sem conta no portal ou sem os dados para o contrato. Abre a inscrição pré-preenchida pelo Notion e o “Solicitar à artista”.", "curadoria",
+      bloco("Convidar artista e pedir os dados", "Artista no line-up de uma data do Notion (60 dias) sem conta no portal ou sem os dados para o contrato. Abre a ficha pré-preenchida pelo Notion e o “Solicitar à artista”.", "fichas_artistas",
         pedir, { prio: 3, grupo: ["artista sem dados", "artistas sem dados"] });
-      const FILA = /^(Avaliando|Para avaliar|Pré-aprovado|Falta link)/;
-      if (B?.fila) bloco("Decidir na fila de curadoria do Notion", "Avaliando, Para avaliar, Pré-aprovado e Falta dados, na base Artistas e bandas. A decisão ainda é no Notion; a linha abre o que já sabemos da artista.", "curadoria",
-        B.fila.filter((a) => FILA.test(a.status)).sort((a, b) => (B.ordemFila || []).indexOf(a.status) - (B.ordemFila || []).indexOf(b.status))
-          .map((a) => ({ abrir: `pf:artista|${semTraco(a.id)}`, quem: a.nome, onde: a.mora || "", quando: null, extra: esc(a.status) })), { prio: 6 });
       const ocupados = new Set(futuros.map((e) => `${PF().chave(e.h)}|${e.d}`)), NS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
       if (B) bloco("Sugestões por histórico para as próximas semanas", "Casa no dia em que mais recebe o Tranquilo ↔ artistas ligadas à cidade, pelo Notion. Não é disponibilidade marcada: confirme antes de criar a data.", "datas_portal",
         PF().sugestoes(B, ocupados, hoje, mais(30), 20).map((x) => ({ abrir: "sughist:", quem: `${x.casa.nome} ↔ ${x.artistas.map((a) => a.nome).join(", ")}`, onde: x.casa.cidade || "", quando: null, extra: `${NS[wdDe(x.dia)]} ${dm(x.dia)}` })), { prio: 9, info: true });
     }
     if (areas.includes("operacoes")) propostasBl("casa", "casas_cad");
-    if (areas.includes("agenda")) propostasBl("artista", "curadoria");
+    if (areas.includes("agenda")) propostasBl("artista", "fichas_artistas");
     if (areas.includes("operacoes")) {
       contratos("operacoes");
       bloco("Habilitar casas", "Abra a Ficha para habilitar ou pedir ajustes.", "casas_cad",
@@ -4014,9 +4213,16 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
     }
     if (areas.includes("agenda")) {
       contratos("agenda");
-      bloco("Avaliar na curadoria", "Aprovar, pedir ajustes ou não seguir. A inscrição mais antiga vem primeiro.", "curadoria",
-        (E.insc || []).filter((i) => i.status === "em_curadoria").sort((a, b) => String(a.enviado_em || "").localeCompare(String(b.enviado_em || "")))
-          .map((i) => ({ abrir: "insc:" + i.id, quem: i.dados?.nome_artistico || "sem nome", onde: [i.dados?.cidade_base, i.dados?.estado].filter(Boolean).join("/"), quando: null, extra: i.enviado_em ? "enviada " + dm(i.enviado_em.slice(0, 10)) : "" })), { prio: 2 });
+      // Ingresse (01/12/2026): o artista informou na ficha os e-mails que vão acompanhar as vendas; a Agenda libera na Ingresse
+      // e marca aqui (o artista vê o aviso). Automatizar pela API da Ingresse fica para depois.
+      const proxArt = (i) => futuros.find((e) => (e.au || []).includes(i.user_id) || (e.a || []).some((n) => k(n) === k(nomeArtista(i))));
+      bloco("Dar acesso na Ingresse", "O artista informou na ficha os e-mails que vão acompanhar as vendas. Libere o acesso nos eventos dele na Ingresse e marque como feito: o artista vê o aviso “você já consegue acompanhar as vendas”.", "fichas_artistas",
+        (E.insc || []).filter((i) => i.status !== "encerrada").map((i) => ({ i, falta: ingresseFalta(i) })).filter((x) => x.falta.length)
+          .map(({ i, falta }) => { const e = proxArt(i), nm = nomeArtista(i); return { abrir: "ingresse:" + i.id, quem: nm, onde: e?.h || "", quando: e?.d || null, ev: e || null, extra: `dar acesso na Ingresse a ${esc(falta.join(", "))} nos eventos de ${esc(nm)}` }; }), { prio: 2, grupo: ["artista esperando acesso na Ingresse", "artistas esperando acesso na Ingresse"] });
+      // Ficha incompleta de quem tem data nos próximos 45 dias (na turnê, a logística de quem viaja conta).
+      bloco("Cobrar a ficha do artista", "Artista com data marcada e ficha incompleta. A ficha é dele: mande um alô com o que falta (a lista abre na ficha).", "fichas_artistas",
+        (E.insc || []).filter((i) => i.status !== "encerrada").map((i) => ({ i, e: proxArt(i) })).filter((x) => x.e && x.e.d <= mais(45)).map((x) => ({ ...x, p: pendFichaEq(x.i) })).filter((x) => x.p.length)
+          .map(({ i, e, p }) => ({ abrir: "insc:" + i.id, quem: nomeArtista(i), onde: e.h || e.c || "", quando: e.d, ev: e, extra: "falta: " + esc(p.slice(0, 3).map((x) => x.txt).join(", ").toLowerCase()) + (p.length > 3 ? ` e mais ${p.length - 3}` : "") })), { prio: 4, grupo: ["ficha de artista incompleta", "fichas de artista incompletas"] });
       // Uma linha por artista da data do portal (30 dias) ainda sem contrato: "Preparar contrato" já escolhe a data e a conta.
       const temCtEv = (e) => (E.contr || []).some((c) => c.evento_id === e.id && c.status !== "cancelado") || (E.docs || []).some((d) => d.evento_id === e.id && d.tipo === "contrato");
       const temCtArt = (e, uid) => (E.contr || []).some((c) => c.evento_id === e.id && c.status !== "cancelado" && c.user_id === uid);
@@ -4641,7 +4847,7 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
       const motivoA = (a) => doDia.some((e) => e.arts.includes(k(a.nome)) || (e.ids || []).includes(a.id)) ? "já tem data neste dia"
         : !livreNo(situacaoDia((E.dispA || []).find((x) => x.user_id === a.id && x.dia === dia), cid ? semanaDe(E.sem, { userId: a.id, cidade: cid }) : a.sem, dia)) ? `não marcou este dia como livre${cidadeK ? " para " + String(cid).split("/")[0].trim() : ""}`
         : soDaCidade && cidadeK && !a.quer && !k(a.mora).includes(cidadeK) ? `livre, mas não mora nem topa tocar em ${String(cid).split("/")[0].trim()}` : null;
-      const ordem = (x, y) => (y.quer - x.quer) || (y.status === "aprovada") - (x.status === "aprovada");
+      const ordem = (x, y) => y.quer - x.quer;
       const todasC = casas.filter((c) => !cid || c.cidade === cid).map((c) => ({ ...c, motivo: motivoC(c) }));
       const todosA = artistas.map((a) => ({ ...a, quer: !!cidadeK && a.cidades.some((c) => c.includes(cidadeK)) })).map((a) => ({ ...a, motivo: motivoA(a) }));
       const cs = todasC.filter((c) => !c.motivo), as = todosA.filter((a) => !a.motivo).sort(ordem);
@@ -4798,19 +5004,7 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
   // no portal. Vem das bases do Notion (bases.json, só dados públicos): os dias da semana em que cada casa mais recebeu o
   // Tranquilo e os artistas ligados àquela cidade (praça preferida, onde mora, onde já tocou), sem bloqueio de concorrência.
   // Nunca se mistura com a disponibilidade marcada no portal: é sempre "confirmar com a casa e o artista".
-  // Fila de curadoria que está no Notion (pedido da Marina, 18/11/2026): enquanto as artistas não se inscrevem pelo portal,
-  // a Isa vê aqui o que espera decisão na base Artistas e bandas, por status, começando pequeno. Abrir leva ao Notion.
-  function filaNotionCuradoria() {
-    if (S.basesPub === undefined) { S.basesPub = null; fetch("bases.json", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((j) => { S.basesPub = j || false; render(); }, () => { S.basesPub = false; }); }
-    const B = S.basesPub; if (!B?.fila?.length) return "";
-    const grupos = (B.ordemFila || []).map((st) => [st, B.fila.filter((a) => a.status === st)]).filter(([, l]) => l.length);
-    const linha = (a) => `<div class="row" style="padding:6px 0;border-top:1px solid var(--line)"><span><b>${esc(a.nome)}</b> <span class="muted" style="font-size:13px">${esc([a.mora, a.generos].filter(Boolean).join(" · "))}</span></span>
-      <span style="display:flex;gap:6px;flex-wrap:wrap">${a.instagram ? `<a class="btn sm" href="${escHref(a.instagram)}" target="_blank" rel="noopener">Instagram</a>` : ""}${a.spotify ? `<a class="btn sm" href="${escHref(a.spotify)}" target="_blank" rel="noopener">Spotify</a>` : ""}<a class="btn sm" href="https://www.notion.so/${esc(String(a.id).replace(/-/g, ""))}" target="_blank" rel="noopener">Abrir no Notion</a></span></div>`;
-    const MAX = 40;
-    return `<div class="card" style="margin:0 0 16px;border-left:4px solid var(--accent, #7c8cff)"><b style="font-size:17px">No Notion: ${B.fila.length - (grupos.find(([s]) => /^Novo/.test(s))?.[1].length || 0)} esperando decisão da curadoria</b>
-      <div class="muted" style="font-size:13px;margin:4px 0 8px">Da base Artistas e bandas (${esc(B.gerado || "")}). A decisão ainda é feita no Notion; quando a artista se inscrever pelo portal, ela entra na fila abaixo.</div>
-      ${grupos.map(([st, l]) => `<details style="margin-top:6px" data-dobra="fila:${esc(st)}"${S.dobras?.["fila:" + st] ? " open" : ""}><summary style="cursor:pointer"><b>${esc(st)}</b> <span class="badge">${l.length}</span></summary>${l.slice(0, MAX).map(linha).join("")}${l.length > MAX ? `<p class="muted" style="font-size:13px">e mais ${l.length - MAX}: veja no Notion.</p>` : ""}</details>`).join("")}</div>`;
-  }
+
   function sugestaoHistorico() {
     const B = basesPub(); if (!B) return "";
     const ppCasa = PP()?.podePropor(S.conta?.perfil, "casa"), ppArt = PP()?.podePropor(S.conta?.perfil, "artista");
@@ -4889,7 +5083,7 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
     const L = tipo === "casa" ? B.casas.filter((c) => c.noites >= 1).sort((a, b) => b.noites - a.noites) : B.artistas.filter((a) => a.vezes >= 1 || a.ja_tocou).sort((a, b) => (b.vezes || 0) - (a.vezes || 0));
     return L.filter((x) => !contaPP(tipo, { nome: x.nome }, E));
   }
-  // Bloco da equipe (Curadoria para artistas, Fichas das casas para casas): começa fechado e mostra os números.
+  // Bloco da equipe (Fichas dos artistas, Fichas das casas): começa fechado e mostra os números.
   function blocoPropostas(tipo) {
     const E = S.eq; if (!E || !PP()?.podePropor(S.conta.perfil, tipo)) return "";
     const B = basesPub(), hoje = hojeIso(), aberto = !!S.ppAberto?.[tipo], mais = S.ppMais || {};
@@ -4948,10 +5142,10 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
     } else { conta = contaPP("artista", { nome: pf.nome }, E); ficha = conta ? (E.insc || []).find((i) => i.user_id === conta.user_id) || null : null; }
     const conv = (E.conv || []).find((c) => c.tipo === tipo && kpp(c.vinculo_nome || c.nome) === kpp(pf.nome)) || null;
     const prop = (E.prop || []).find((p) => p.alvo_tipo === tipo && p.status === "pendente" && ((conta && p.alvo_user === conta.user_id) || (p.alvo_ref && kpp(p.alvo_ref) === kpp(pf.nome)))) || null;
-    const txt = ficha ? (tipo === "casa" ? "Ficha no portal" : "inscrição no portal") : conta ? "tem conta no portal" : conv ? (conv.aceito_em ? "convite aceito" : `convite enviado${conv.criado_em ? " " + dm(conv.criado_em.slice(0, 10)) : ""}, ainda não entrou`) : "sem conta no portal";
+    const txt = ficha ? (tipo === "casa" ? "Ficha no portal" : "ficha no portal") : conta ? "tem conta no portal" : conv ? (conv.aceito_em ? "convite aceito" : `convite enviado${conv.criado_em ? " " + dm(conv.criado_em.slice(0, 10)) : ""}, ainda não entrou`) : "sem conta no portal";
     return { conta, ficha, conv, prop, txt };
   }
-  const SECOES_PF = (tipo) => tipo === "casa" ? F_CASA.map(([t, , cs, sens]) => [t, cs, !!sens]) : F_ARTISTA.map(([t, cs]) => [t, cs.filter((c) => c[2] !== "check"), false]);
+  const SECOES_PF = (tipo) => tipo === "casa" ? F_CASA.map(([t, , cs, sens]) => [t, cs, !!sens]) : secoesDe(F_ARTISTA).map((s) => [s.titulo, s.cs.filter((c) => !["check", "rider_base", "arquivo", "ingresse_passos", "viajantes"].includes(c[2])), s.titulo === "Dados para contrato"]);
   function contagemPF(tipo, pf) {
     let tem = 0, total = 0;
     for (const [, cs, sens] of SECOES_PF(tipo)) { total += cs.length; if (!sens) tem += PF().marcar(pf, cs).filter((x) => x.fonte === "notion").length; }
@@ -4981,14 +5175,14 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
     const hist = `<details class="pf-sec" data-pf-hist><summary><b>Noites no histórico</b> <span class="muted">· ${pf.realizadas.length}${pf.realizadas[0] ? ", a última em " + dt(pf.realizadas[0].d) : ""}</span></summary>${pf.realizadas.length ? `<ul class="pf-ev">${pf.realizadas.slice(0, 40).map((e) => linhaEvPF(e, false)).join("")}</ul>${pf.realizadas.length > 40 ? `<p class="muted" style="font-size:13px">e mais ${pf.realizadas.length - 40} no Notion.</p>` : ""}` : `<p class="muted" style="font-size:13px">Nenhuma noite registrada no Notion.</p>`}</details>
       <details class="pf-sec"${pf.proximas.length ? "" : ""}><summary><b>Próximas datas no Notion</b> <span class="muted">· ${pf.proximas.length}</span></summary>${pf.proximas.length ? `<ul class="pf-ev">${pf.proximas.map((e) => linhaEvPF(e, true)).join("")}</ul>` : `<p class="muted" style="font-size:13px">Nenhuma data marcada.</p>`}</details>`;
     const acoes = [
-      sit.ficha ? `<button class="btn sm" data-abrir="${tipo === "casa" ? "casa:" : "insc:"}${esc(sit.ficha.id)}">${tipo === "casa" ? "Abrir a Ficha no portal" : "Abrir a inscrição"}</button>` : "",
+      sit.ficha ? `<button class="btn sm" data-abrir="${tipo === "casa" ? "casa:" : "insc:"}${esc(sit.ficha.id)}">${tipo === "casa" ? "Abrir a Ficha no portal" : "Abrir a ficha"}</button>` : "",
       sit.prop ? `<span class="badge b-warn">pedido enviado ${dm(sit.prop.criado_em.slice(0, 10))}, aguardando resposta</span>` : !pode ? `<span class="muted" style="font-size:13px">Quem solicita é a área de ${tipo === "casa" ? "Operações" : "Agenda"}.</span>`
         : sit.conta ? `<button class="btn sm pri" data-pp-novo="${tipo}|user:${esc(sit.conta.user_id)}">Pedir o que falta ${quem}</button>`
         : `<button class="btn sm pri" data-pp-novo="${tipo}|pf:${esc(refPF(pf))}" title="Gera o convite e a proposta com o que já sabemos; a mensagem de WhatsApp sai pronta.">Solicitar ${quem}</button>`,
       pf.id ? `<a class="btn sm ghost" href="https://www.notion.so/${esc(pf.id)}" target="_blank" rel="noopener">Abrir no Notion</a>` : "",
     ].filter(Boolean).join("");
     return `<div class="pf-ficha" data-pf-ficha="${esc(tipo + "|" + refPF(pf))}">
-      <p style="margin:0 0 6px;font-size:14px"><span class="badge ${sit.ficha ? "b-good" : sit.conv ? "b-warn" : ""}">${esc(sit.txt)}</span> <b>${n.tem} de ${n.total}</b> campos da ${tipo === "casa" ? "Ficha" : "inscrição"} já preenchidos pelo Notion · <b>${n.falta}</b> ${n.falta === 1 ? "falta" : "faltam"}.</p>
+      <p style="margin:0 0 6px;font-size:14px"><span class="badge ${sit.ficha ? "b-good" : sit.conv ? "b-warn" : ""}">${esc(sit.txt)}</span> <b>${n.tem} de ${n.total}</b> campos da ${tipo === "casa" ? "Ficha" : "ficha"} já preenchidos pelo Notion · <b>${n.falta}</b> ${n.falta === 1 ? "falta" : "faltam"}.</p>
       <p class="muted" style="font-size:13px;margin:0 0 6px">"do Notion" = já sabemos e vai preenchido; "falta" = ${tipo === "casa" ? "a casa" : "a artista"} completa. Toque em cada parte para ver os campos.</p>
       ${dias}${tocou}${secoes}${hist}
       <div class="barra-acoes" style="margin-top:10px">${acoes}</div></div>`;
@@ -5000,13 +5194,13 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
       <div class="barra-acoes" style="margin-top:10px"><button class="btn ghost" onclick="dlg.close()">Fechar</button></div>`;
     $("#dlg").dataset.alvo = "pf:" + tipo; if (!$("#dlg").open) $("#dlg").showModal();
   }
-  // Lista das telas Casas (Gui) e Curadoria (Isa): começa fechada; cada linha expande a pré-ficha.
+  // Lista das telas Casas (Gui) e Fichas dos artistas (Isa): começa fechada; cada linha expande a pré-ficha.
   function blocoPreFichas(tipo) {
     const E = S.eq; if (!E || !PF()) return "";
     const D = preFichas(), hoje = hojeIso(), aberto = !!S.pfBloco?.[tipo];
     if (!D.B && !D.P) return `<section class="card" style="margin:0 0 14px"><p class="muted" style="margin:0">Carregando as ${tipo === "casa" ? "casas" : "artistas"} do Notion…</p></section>`;
-    const FILA = /^(Avaliando|Para avaliar|Pré-aprovado|Falta link)/;
-    const base = tipo === "casa" ? D.casas : D.artistas.filter((a) => a.proximas.length || a.realizadas.length || a.vezes || FILA.test(a.status));
+    // Sem curadoria no portal (01/12/2026): só quem está nos line-ups ou já tocou (a fila de curadoria do Notion não entra).
+    const base = tipo === "casa" ? D.casas : D.artistas.filter((a) => a.proximas.length || a.realizadas.length || a.vezes);
     const L = base.map((pf) => ({ pf, sit: situacaoPF(tipo, pf, E) }))
       .sort((a, b) => (!!a.sit.ficha - !!b.sit.ficha) || ((a.pf.proximas[0]?.d || "9999").localeCompare(b.pf.proximas[0]?.d || "9999")) || (b.pf.realizadas.length - a.pf.realizadas.length) || a.pf.nome.localeCompare(b.pf.nome, "pt-BR"));
     const semConta = L.filter((x) => !x.sit.conta).length, comData = L.filter((x) => !x.sit.ficha && x.pf.proximas.some((e) => e.d >= hoje)).length;
@@ -5020,9 +5214,9 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
       <ul class="pf-lista" data-pf-lista="${tipo}">${L.map(item).join("")}</ul>
       ${L.length > LIM && !todas ? `<button class="btn sm ghost" data-pf-todas="${tipo}" style="margin-top:6px">Mostrar ${tipo === "casa" ? "todas as" : "todos os"} ${L.length}</button>` : ""}`;
     return `<section class="card pp-bloco" id="pfBloco-${tipo}" style="margin:0 0 14px">
-      <button type="button" class="pp-topo" data-pf-bloco="${tipo}" aria-expanded="${aberto}"><span><b style="font-size:16px">🗂️ ${tipo === "casa" ? "Casas reais do Notion: Ficha pré-preenchida" : "Artistas reais do Notion: inscrição pré-preenchida"}</b>
-      <span class="pp-chips"><span class="badge b-warn">${semConta} sem conta no portal</span><span class="badge">${comData} com data marcada e sem ${tipo === "casa" ? "Ficha" : "inscrição"}</span><span class="badge">${L.length} no total</span></span>
-      <span class="muted" style="display:block;font-size:13px;margin-top:4px;font-weight:400">${tipo === "casa" ? "Toda casa do Notion" : "Quem está nos line-ups, já tocou ou está na fila de curadoria do Notion"}, mesmo sem conta: o que já sabemos aparece "do Notion" e o que falta, "falta". "Solicitar" gera o convite e a proposta com o que já temos; ao criar a conta, ${tipo === "casa" ? "a Ficha" : "a inscrição"} já nasce preenchida.</span></span>
+      <button type="button" class="pp-topo" data-pf-bloco="${tipo}" aria-expanded="${aberto}"><span><b style="font-size:16px">🗂️ ${tipo === "casa" ? "Casas reais do Notion: Ficha pré-preenchida" : "Artistas reais do Notion: ficha pré-preenchida"}</b>
+      <span class="pp-chips"><span class="badge b-warn">${semConta} sem conta no portal</span><span class="badge">${comData} com data marcada e sem ${tipo === "casa" ? "Ficha" : "ficha"}</span><span class="badge">${L.length} no total</span></span>
+      <span class="muted" style="display:block;font-size:13px;margin-top:4px;font-weight:400">${tipo === "casa" ? "Toda casa do Notion" : "Quem está nos line-ups ou já tocou"}, mesmo sem conta: o que já sabemos aparece "do Notion" e o que falta, "falta". "Solicitar" gera o convite e a proposta com o que já temos; ao criar a conta, ${tipo === "casa" ? "a Ficha" : "a ficha"} já nasce preenchida.</span></span>
       <span class="pp-seta" aria-hidden="true">${aberto ? "▲" : "▼"}</span></button>${corpo}</section>`;
   }
   function filtrarPF(tipo) {
@@ -5232,7 +5426,7 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
     const linhas = linhasDoDia(E, casas, b);
     const semDisp = !(E.dispA || []).length;
     const chipC = (c, dia) => `<button class="btn sm" data-dpb-casa="${c.id}|${dia}" title="Preencher a Nova data com esta casa e este dia" style="text-align:left;line-height:1.3"><b>${esc(c.nome)}</b>${c.status && c.status !== "habilitada" ? ` <span class="muted">(Ficha: ${esc(String(STATUS_CASA[c.status]?.[1] || c.status).toLowerCase())})</span>` : ""}<br><span class="muted" style="font-size:12px">📍 ${esc(c.cidade || "cidade não informada")}</span></button>`;
-    const chipA = (a, dia) => `<button class="btn sm" data-dpb-art="${esc(a.nome)}|${dia}" title="Colocar no line-up da Nova data" style="text-align:left;line-height:1.3"><b>${esc(a.nome)}${a.quer ? " ★" : ""}</b>${a.status && a.status !== "aprovada" ? ` <span class="muted">(${esc(STATUS_INSC[a.status]?.[1] || a.status)})</span>` : ""}<br><span class="muted" style="font-size:12px">🏠 mora em ${esc(a.mora || "cidade não informada")}${a.querTocar.length ? ` · quer tocar em ${esc(a.querTocar.join(", "))}` : ""}</span></button>`;
+    const chipA = (a, dia) => `<button class="btn sm" data-dpb-art="${esc(a.nome)}|${dia}" title="Colocar no line-up da Nova data" style="text-align:left;line-height:1.3"><b>${esc(a.nome)}${a.quer ? " ★" : ""}</b>${a.status === "encerrada" ? ` <span class="muted">(${esc(STATUS_INSC.encerrada[1])})</span>` : ""}<br><span class="muted" style="font-size:12px">🏠 mora em ${esc(a.mora || "cidade não informada")}${a.querTocar.length ? ` · quer tocar em ${esc(a.querTocar.join(", "))}` : ""}</span></button>`;
     // Cada dia é uma linha (dia · nº de casas · nº de artistas); abrir mostra as casas e os artistas para tocar.
     const linhaDia = (l) => dobra("dpd:" + l.dia, `${esc(NOME_SEM[wdDe(l.dia)].slice(0, 3))} ${dt(l.dia)}`, `${l.cs.length} ${l.cs.length === 1 ? "casa livre" : "casas livres"} · ${l.as.length} ${l.as.length === 1 ? "artista livre" : "artistas livres"}`,
       `<div><span class="muted" style="font-size:12px">Casas:</span> <span style="display:inline-flex;gap:6px;flex-wrap:wrap">${l.cs.map((c) => chipC(c, l.dia)).join("") || '<span class="muted">nenhuma</span>'}</span></div>
@@ -5485,7 +5679,8 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
       const [ev, conta] = id.split("|"); S.cPrep = null; S.cPre = { ev, conta: conta || "" }; irPara("documentos"); render();
       depois(() => { $("#contrAuto")?.scrollIntoView({ block: "start" }); ($("#ctConta")?.value ? $("#ctMod") : $("#ctConta"))?.focus({ preventScroll: true }); });
     } else if (tipo === "casa") { irPara("casas_cad"); render(); scrollTo(0, 0); fichaCasa(id); }
-    else if (tipo === "insc") { irPara("curadoria"); render(); scrollTo(0, 0); fichaInscricao(id); }
+    else if (tipo === "insc") { irPara("fichas_artistas"); render(); scrollTo(0, 0); fichaInscricao(id); }
+    else if (tipo === "ingresse") { irPara("fichas_artistas"); render(); scrollTo(0, 0); fichaInscricao(id); depois(() => $("#dlg [data-ingresse-marcar]")?.scrollIntoView({ block: "center" })); }
     else if (tipo === "camp") { irPara("campanhas"); S.campAbertas = new Set([...(S.campAbertas || []), id]); render(); depois(() => $(`[data-camp="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "start" })); }
     else if (tipo === "lp") { S.lpAberto = id; irPara("documentos"); render(); depois(() => $(`[data-lp-det="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "start" })); }
     else if (tipo === "ev") abrirEvento(id);
@@ -5498,7 +5693,7 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
     }
     else if (tipo === "pp") {
       const x = (S.eq?.prop || []).find((y) => y.id === id), tp = x?.alvo_tipo || "artista";
-      (S.ppAberto ||= {})[tp] = true; (S.ppMais ||= {})[tp + "e"] = true; irPara(tp === "casa" ? "casas_cad" : "curadoria"); render(); scrollTo(0, 0);
+      (S.ppAberto ||= {})[tp] = true; (S.ppMais ||= {})[tp + "e"] = true; irPara(tp === "casa" ? "casas_cad" : "fichas_artistas"); render(); scrollTo(0, 0);
       depois(() => { const el = $(`[data-pp-id="${CSS.escape(id)}"]`); if (el) { el.classList.add("foco"); el.scrollIntoView({ block: "center" }); } });
     }
     else if (tipo === "dp") { irPara("datas_portal"); S.dpEd = id; S.dpPre = null; render(); depois(() => $("#dpForm")?.scrollIntoView({ block: "start" })); }
@@ -5537,6 +5732,13 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
       return;
     }
     const ir = t.closest("[data-ir]"); if (ir) { ev.preventDefault(); irPara(ir.dataset.ir); render(); scrollTo(0, 0); return; }
+    const irF = t.closest("[data-ir-ficha]"); if (irF) { ev.preventDefault(); irPara("inscricao"); render(); scrollTo(0, 0); irParaCampo(irF.dataset.irFicha, false); return; }
+    if (t.closest("[data-sem-add-cid]")) { const v = ($("#semNovaCid")?.value || "").trim(); if (v.length < 2) { marcar($("#semNovaCid")); return; } S.cidExtra = [...(S.cidExtra || []), v]; render(); return; }
+    const vjMais = t.closest("[data-viaj-mais]"); if (vjMais) {
+      const L = vjMais.closest("[data-viajantes]")?.querySelector("[data-viaj-lista]"), n = L ? L.querySelectorAll("[data-viaj-linha]").length : 30;
+      if (n < 30) { L.insertAdjacentHTML("beforeend", linhaViajante({}, n, false)); L.lastElementChild.querySelector("input")?.focus(); }
+      return;
+    }
     if (await cliquesPropostas(t)) return;
     if (cliquesPreFichas(t)) return;
     if (await cliquesEquipe(t)) return;
@@ -5590,7 +5792,7 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
         // Rascunho guardado, mas a parte não está completa: diz o que falta pelo nome e marca os campos em vermelho.
         const raiz = $("#form"), dv = dadosVistos(def, { ...(def === F_CASA ? S.conta.casa?.dados : S.conta.insc?.dados) || {}, ...lerForm(raiz) });
         const pend = pendenciasForm(def, dv).filter((x) => x.sec === i), frases = pend.map((x) => x.frase || x.txt);
-        diz(m, `⚠ Rascunho salvo às ${hora}. Para completar esta parte: ${frases.join("; ")}.`);
+        diz(m, `⚠ ${def === F_CASA ? "Rascunho salvo" : "Salvo"} às ${hora}. Para completar esta parte: ${frases.join("; ")}.`);
         det.querySelectorAll(".campo-falta").forEach((el) => el.classList.remove("campo-falta"));
         marcar(pend.map((x) => campoVisivel(det, x.k)));
         return;
@@ -5626,25 +5828,27 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
       }
       if (casa && document.querySelector('input[name="parceira"]:checked')?.value === "sim" && !$("#casaNotion")?.value && enviar) { marcar($("#casaNotion")); diz(err, "Não enviado: escolha a sua casa na lista (ou \"Minha casa não aparece na lista\")."); return; }
       // Enviar trava as respostas: pergunta na própria página antes, dizendo o que acontece.
-      if (enviar && !confirmaAqui(t, casa ? "Enviar a Ficha ao Tranquilo agora?" : "Enviar a inscrição para a curadoria agora?",
-        casa ? "O Gui (Operações) confere e habilita a casa. Depois de enviada, campo em branco você ainda preenche; o que já respondeu só muda por pedido."
-          : "A pré-curadoria sai na hora e a equipe avalia. Depois de enviada, o que você respondeu só muda se a curadoria pedir ajustes.", "Sim, enviar")) return;
+      // (Só a Ficha da casa tem "Enviar": a ficha do artista não vai para curadoria nem aprovação desde 01/12/2026.)
+      if (enviar && !confirmaAqui(t, "Enviar a Ficha ao Tranquilo agora?", "O Gui (Operações) confere e habilita a casa. Depois de enviada, campo em branco você ainda preenche; o que já respondeu só muda por pedido.", "Sim, enviar")) return;
       clearTimeout(S.tauto); S.tauto = null;
       const r = await acao(t, async () => {
         if (casa) {
           const parceira = document.querySelector('input[name="parceira"]:checked')?.value === "sim";
           S.conta.casa = await api.salvarCasa(d, { enviar, ja_parceira: parceira, notion_casa_id: parceira ? $("#casaNotion")?.value : null });
         } else S.conta.insc = await api.salvarInscricao(d, enviar);
-      }, { st: "#ferr", espera: enviar ? "Enviando…" : "Salvando…", ok: enviar ? "Enviado." : "Rascunho salvo. Ainda não foi para o Tranquilo: volte quando quiser para continuar e enviar." });
+      }, { st: "#ferr", espera: enviar ? "Enviando…" : "Salvando…", ok: enviar ? "Enviado." : casa ? "Rascunho salvo. Ainda não foi para o Tranquilo: volte quando quiser para continuar e enviar." : "Ficha salva. A equipe do Tranquilo já vê: não precisa enviar nem esperar aprovação." });
       if (r.ok) limparLocal(enviar ? null : d);
       if (r.ok && !enviar) {
-        // Rascunho guardado, mas sem enganar: se ainda falta algo para enviar, o aviso fica amarelo e diz o quê.
-        const falta = pendenciasForm(def, dadosVistos(def, d));
-        if (falta.length) diz($("#ferr"), `⚠ Rascunho salvo. Para enviar, ainda falta${falta.length > 1 ? "m" : ""} ${falta.length} ${falta.length > 1 ? "itens" : "item"}: ${falta.map((x) => x.txt).join("; ").replace(/\.+$/, "")}.`);
+        if (!casa) { render(); }
+        // Guardado, mas sem enganar: se ainda falta algo, o aviso fica amarelo e diz o quê.
+        const falta = pendenciasForm(def, dadosVistos(def, casa ? d : { ...(S.conta.insc?.dados || {}) }));
+        if (falta.length) diz($("#ferr"), casa ? `⚠ Rascunho salvo. Para enviar, ainda falta${falta.length > 1 ? "m" : ""} ${falta.length} ${falta.length > 1 ? "itens" : "item"}: ${falta.map((x) => x.txt).join("; ").replace(/\.+$/, "")}.`
+          : `⚠ Ficha salva. A equipe já vê o que você preencheu. Para ficar completa, ainda falta${falta.length > 1 ? "m" : ""} ${falta.length} ${falta.length > 1 ? "itens" : "item"}: ${falta.map((x) => x.txt).join("; ").replace(/\.+$/, "")}.`);
+        else if (!casa) diz($("#ferr"), "✓ Ficha salva e completa. A equipe do Tranquilo já tem tudo o que precisa.");
       }
       if (!r.ok || !enviar) return;
       if (casa && S.conta.casa?.status === "incompleto") { render(); const f = R.pendenciasCasa(d).habilitacao; const e2 = $("#ferr"); if (e2) { diz(e2, `⚠ A Ficha foi salva, mas ainda não foi para análise. Falta preencher: ${f.join(", ")}.`); e2.scrollIntoView({ block: "center" }); } }
-      else { irPara(casa ? "cadastro_casa" : "passos"); render(); scrollTo(0, 0); avisoGeral(casa ? "✓ Ficha enviada ao Tranquilo. Próximo passo: o Gui (Operações) confere e responde aqui na Ficha; a equipe da casa e a disponibilidade liberam assim que a casa for habilitada." : "✓ Inscrição enviada. Próximo passo: veja a pré-curadoria em Próximos passos; a resposta da equipe também aparece lá."); }
+      else { irPara(casa ? "cadastro_casa" : "passos"); render(); scrollTo(0, 0); avisoGeral(casa ? "✓ Ficha enviada ao Tranquilo. Próximo passo: o Gui (Operações) confere e responde aqui na Ficha; a equipe da casa e a disponibilidade liberam assim que a casa for habilitada." : "✓ Ficha salva."); }
       return;
     }
     if (t.id === "vok") {
@@ -5785,19 +5989,32 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
       if (status === "encerrada" && !confirmaAqui(dec, tipo === "casa" ? "Encerrar a parceria com esta casa?" : "Encerrar a participação desta artista?", tipo === "casa"
         ? "A equipe da casa perde o acesso, o dono vê só a sua mensagem e a Ficha. Nada é apagado. As datas futuras precisam ser canceladas no Notion."
         : "Ela perde o acesso às datas e vê a sua mensagem. Nada é apagado. As datas futuras precisam ser canceladas no Notion (Line-up).", "Sim, encerrar")) return;
-      const OK = { aprovada: "Inscrição aprovada.", habilitada: "Casa habilitada.", ajustes: "Pedido de ajustes enviado. A pessoa vê a sua mensagem.", reprovada: "Inscrição encerrada. A artista vê a sua mensagem.", encerrada: "Encerrado. A pessoa vê a sua mensagem." };
+      const OK = { aprovada: tipo === "insc" ? "Participação reativada. A ficha voltou a ficar aberta para o artista." : "Aprovado.", habilitada: "Casa habilitada.", ajustes: "Pedido de ajustes enviado. A pessoa vê a sua mensagem.", reprovada: "Encerrado. A pessoa vê a sua mensagem.", encerrada: "Encerrado. A pessoa vê a sua mensagem." };
       await acao(dec, async () => {
         if (tipo === "insc") await api.avaliarInscricao(id, campos); else await api.avaliarCasa(id, campos);
         const v = $("#dlg").querySelector("[data-vinculo]");
         if (v) { const [codigo, nome] = v.value ? v.value.split("|") : [null, null]; const p = (S.eq.perfis || []).find((x) => x.id === v.dataset.vinculo); if (p && p.codigo_acesso !== codigo) await api.atualizarPerfil(p.id, { codigo_acesso: codigo, vinculo_nome: nome }); }
         $("#dlg").close(); S.eq = null; render();
-      }, { st: "#derr", ok: OK[status] || "Avaliação salva." });
+      }, { st: "#derr", ok: OK[status] || (tipo === "insc" ? "Nota e mensagem salvas." : "Avaliação salva.") });
       return;
     }
     if (t.closest("[data-copiar-ficha]")) {
-      const i = S.eq.insc.find((x) => "insc:" + x.id === $("#dlg").dataset.alvo), d = i.dados;
-      const txt = [`Nome artístico: ${d.nome_artistico}`, `Cidade: ${d.cidade_base}/${d.estado}`, `Gêneros: ${d.generos}`, `Instagram: ${d.instagram}`, `Spotify: ${d.spotify}`, `Contato: ${d.whatsapp} ${d.contato_producao || ""}`, `Rider: ${d.rider_tipo} ${d.rider_link || ""}`, `Cidades: ${(d.cidades_interesse || []).join(", ")}`, `Pré-curadoria: ${i.score}/100 (${i.faixa})`, `Mini release: ${d.release}`].join("\n");
+      // Texto da ficha para colar no Notion ou no grupo da data: nunca leva CPF, RG, endereço ou dados bancários.
+      const i = S.eq.insc.find((x) => "insc:" + x.id === $("#dlg").dataset.alvo), d = i.dados || {};
+      const op = (k, v) => { const c = secoesDe(F_ARTISTA).flatMap((s) => s.cs).find((x) => x[0] === k); return (Array.isArray(v) ? v : [v]).map((x) => (c?.[3]?.find?.(([o]) => o === x) || [, x])[1]).join(", "); };
+      const txt = [`Artista: ${nomeArtista(i)}`, `Músicos no palco: ${d.integrantes || "–"} · instrumentos: ${d.instrumentos ?? "–"} · vozes: ${d.vozes ?? "–"}`, `Rider: ${d.rider_link || "arquivo na ficha"}`, `Necessidades: ${d.necessidades || "–"}`,
+        `Equipe: ${d.equipe_total || "–"} pessoas${d.equipe_funcoes ? " (" + d.equipe_funcoes + ")" : ""}`, `Restrições alimentares: ${op("restricoes_alimentares", d.restricoes_alimentares || []) || "nenhuma"}${d.alergias ? " · alergias: " + d.alergias : ""}`,
+        `Quem viaja: ${viajantesDe(d).map((v) => [v.nome, v.cidade].filter(Boolean).join(" (") + (v.cidade ? ")" : "")).join("; ") || "–"}`, `Ingresse: ${d.ingresse_emails || "–"}`, `Contato: ${d.whatsapp || "–"} · ${d.ct_email || "–"}`, `Release: ${d.release || "–"}`].join("\n");
       navigator.clipboard?.writeText(txt); t.textContent = "✓ Copiada"; return;
+    }
+    const ingM = t.closest("[data-ingresse-marcar]"); if (ingM) {
+      const i = (S.eq?.insc || []).find((x) => x.id === ingM.dataset.ingresseMarcar); if (!i) return;
+      const emails = emailsDe(i.dados?.ingresse_emails), nm = nomeArtista(i);
+      await acao(ingM, async () => {
+        await api.marcarIngresse(i.id, emails); TQDiario.registrar("ingresse_acesso", { n: emails.length });
+        i.ingresse_acesso = { emails, em: new Date().toISOString(), por: S.conta.perfil.id }; render(); if ($("#dlg").open) fichaInscricao(i.id);
+      }, { st: "#derr", ok: `Acesso marcado. ${nm} já vê o aviso "você já consegue acompanhar as vendas".` });
+      return;
     }
     // ---------- primeiro acesso, convites e avisos ----------
     if (t.closest("[data-mudar-senha]")) { pedirSenha(true); return; }
@@ -6037,7 +6254,7 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
       return;
     }
     if (t.id === "histFiltro") { S.histFiltro = t.value; render(); return; }
-    if (t.id === "eqStatus" || t.id === "eqFaixa") { S.eqf[t.id === "eqStatus" ? "status" : "faixa"] = t.value; render(); }
+    if (t.id === "faFiltro") { (S.faf ||= { q: "", filtro: "" }).filtro = t.value; render(); }
     if (t.dataset?.candStatus) { const id = t.dataset.candStatus, status = t.value; t.disabled = true; api.atualizarCandidatura(id, { status }).then(() => { S.cand = undefined; render(); }).catch((e) => { t.disabled = false; alert(traduz(e.message || "Não foi possível salvar.")); }); return; }
     if (t.id === "cvTipo") { S.convRasc = { nome: $("#cvNome")?.value || "", email: $("#cvEmail")?.value || "", wa: $("#cvWa")?.value || "" }; S.convTipo = t.value; S.convPre = null; render(); return; }
     if (t.id === "cvVinc") { const nome = t.value.split("|")[1] || "", n = $("#cvNome"); if (n && !n.value) n.value = nome; return; }
@@ -6047,14 +6264,14 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
     const t = ev.target;
     // Proposta de atualização: escrever num campo já marca a caixinha "vai na proposta".
     if (t.dataset?.ppCampo && String(t.value).trim()) { const c = document.querySelector(`[data-pp-inc="${CSS.escape(t.dataset.ppCampo)}"]`); if (c) c.checked = true; }
-    if (t.closest("#form") && S.aba === "inscricao") { const m = $("#medidor"); if (m) m.innerHTML = medidor(R.preCuradoria(lerForm($("#form")))); }
+
     if (t.closest("#form") && (S.aba === "inscricao" || (S.aba === "ficha" && (S.sub?.ficha || "cadastro_casa") === "cadastro_casa"))) {
       const raiz = $("#form");
       if (raiz.dataset.editavel === "1") guardarLocal({ ...((S.conta.perfil.tipo === "casa" ? S.conta.casa : S.conta.insc)?.dados || {}), ...lerForm(raiz) });
       atualizarPartes(); clearTimeout(S.tauto); S.tauto = setTimeout(salvarPendente, 1200);
     }
     if (t.dataset?.ctDado != null && S.contrAberto) { const l = lerCtLocal(S.contrAberto); l[t.dataset.ctDado] = valorCidade(t); store.set("tq-rascunho-ct-" + S.contrAberto, JSON.stringify(l)); }
-    if (t.id === "eqQ") { S.eqf.q = t.value; clearTimeout(S.tq); S.tq = setTimeout(() => { render(); const i = $("#eqQ"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); }
+    if (t.id === "faQ") { (S.faf ||= { q: "", filtro: "" }).q = t.value; clearTimeout(S.tq); S.tq = setTimeout(() => { render(); const i = $("#faQ"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); }
   });
 
   // A Sugestão POR HISTÓRICO (Criar datas) continua aberta ao mudar filtro ou formato, se a pessoa abriu.
@@ -6098,7 +6315,7 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
     }
     msg("Salvando…");
     return p.then(() => { limparLocal(d); msg(`✓ Salvo automaticamente às ${new Date().toTimeString().slice(0, 5)}.`); return true; })
-      .catch((e) => { msg(`Não salvou automaticamente: ${traduz(e.message || "")} O que você digitou está guardado neste aparelho. Toque em "Salvar rascunho" para tentar de novo.`); return false; });
+      .catch((e) => { msg(`Não salvou automaticamente: ${traduz(e.message || "")} O que você digitou está guardado neste aparelho. Toque em "${casa ? "Salvar rascunho" : "Salvar a ficha"}" para tentar de novo.`); return false; });
   }
 
   // ---------- público: "me avise de shows na minha cidade" ----------

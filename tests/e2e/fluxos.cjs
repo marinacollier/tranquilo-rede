@@ -39,7 +39,7 @@ const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALHA') + ' ' + m); if (!c) p
   await p.waitForSelector('.tour-caixa'); ok(/Tutorial · Artista/.test(await p.textContent('.tour-caixa')), 'artista: tutorial abre no primeiro acesso');
   await p.screenshot({ path: `${out}/3-artista-tutorial.png` });
   await p.click('[data-tour="avancar"]'); await p.click('[data-tour="ir"]');
-  ok(await p.$('.tour') === null && /Inscreva-se na rede/.test(await p.textContent('#app')), 'artista: atalho do tutorial abre a inscrição');
+  ok(await p.$('.tour') === null && /Sua ficha de artista/.test(await p.textContent('#app')), 'artista: atalho do tutorial abre a ficha');
   await p.click('#sair'); await p.waitForTimeout(300);
   await p.click('#entrar'); await p.waitForTimeout(150); await p.fill('#email', 'nova@teste.com'); await p.fill('#esenha', 'senha123'); await p.click('#eok'); await p.waitForTimeout(800);
   ok(/^Continuando/.test(await p.textContent('.tour-caixa .tag').catch(() => '')), 'artista: no segundo login o tutorial continua de onde o atalho parou');

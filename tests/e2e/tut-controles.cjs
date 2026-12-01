@@ -64,7 +64,7 @@ const aberto = async (p, ms = 1500) => { try { await p.waitForSelector('.tour-ca
       await p.reload(); await p.waitForTimeout(1500); ok(!(await p.$('.tour-caixa')), 'conta artista: fechar o "ver de novo" não faz o tutorial voltar sozinho');
       await p.click('[data-aba="conta"]'); await p.click('[data-rever-tutorial]'); await aberto(p);
       await p.click('[data-tour="avancar"]'); await p.click('[data-tour="ir"]');
-      ok(!(await p.$('.tour-caixa')) && /Inscreva-se na rede/.test(await p.textContent('#app')), 'conta artista: atalho do passo leva para a aba');
+      ok(!(await p.$('.tour-caixa')) && /Sua ficha de artista/.test(await p.textContent('#app')), 'conta artista: atalho do passo leva para a aba');
       ok(!p.erros.length, 'conta artista: sem erro JS ' + p.erros.join(' | ')); await p.context().close();
     }
     // 4. Novidades: oferece o tutorial completo.

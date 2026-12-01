@@ -31,7 +31,7 @@ const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok
 
     // ---------- Isa → artista ----------
     await como({ id: 'u-isa', email: 'isa@prop.test', nome: 'Isa', tipo: 'equipe', areas: ['agenda'] });
-    await ir('curadoria'); await p.waitForSelector('#ppBloco-artista', { timeout: 8000 });
+    await ir('fichas_artistas'); await p.waitForSelector('#ppBloco-artista', { timeout: 8000 });
     ok(!(await p.$('#ppBloco-artista .pp-linha')), 'bloco de propostas começa compacto (fechado)');
     ok(/aguardando resposta/.test(await p.textContent('#ppBloco-artista')) && /com informação faltando/.test(await p.textContent('#ppBloco-artista')), 'bloco mostra os números (aguardando, aceitas hoje, faltando)');
     await p.click('#ppBloco-artista [data-pp-bloco]');
@@ -75,7 +75,7 @@ const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok
     await p.click('[data-pp-aceitar]'); await p.waitForSelector('#ppMsg', { timeout: 5000 });
     ok(/Sua ficha foi atualizada/.test(await p.textContent('#ppMsg')), 'mensagem clara depois de aceitar');
     const d1 = await db();
-    ok(d1.insc['u-ana'].dados.formato_interesse === 'descubra' && d1.insc['u-ana'].dados.cidades_interesse.join() === 'São Paulo,Campinas' && d1.insc['u-ana'].status === 'em_curadoria', 'ficha atualizada na hora (inscrição continua em curadoria)');
+    ok(d1.insc['u-ana'].dados.formato_interesse === 'descubra' && d1.insc['u-ana'].dados.cidades_interesse.join() === 'São Paulo,Campinas' && d1.insc['u-ana'].status === 'em_curadoria', 'ficha atualizada na hora (o status antigo fica como estava)');
     ok((d1.sem || []).some((s) => s.user_id === 'u-ana' && s.cidade === 'Campinas' && s.dias.includes(5)), 'disponibilidade semanal em Campinas às sextas');
     ok(!(await p.$('#ppCartao')), 'cartão some depois de responder');
 

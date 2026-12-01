@@ -1,6 +1,6 @@
 // Formulários longos em partes (pedido da Marina, 18/11/2026), no modo demonstração (sem banco):
 // Ficha da casa e Minha ficha do artista com partes recolhíveis (abre a primeira incompleta), ✓ e progresso,
-// "Salvar esta parte", rascunho salvo sozinho com cópia local no navegador, "Enviar" desabilitado dizendo o que falta
+// "Salvar esta parte", rascunho salvo sozinho com cópia local no navegador, "Enviar" (só na casa) desabilitado dizendo o que falta
 // (com link para o campo) e sem a pergunta duplicada de disponibilidade (vai no calendário).
 const { chromium } = require('playwright');
 const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok = (c, m) => { res.push((c ? 'OK    ' : 'FALHA ') + m); if (!c) process.exitCode = 1; };
@@ -75,26 +75,30 @@ const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok
     await ir('inscricao'); await p.waitForSelector('#form details[data-parte]');
     const abA = await abertas();
     ok(abA.length === 5 && abA[0] && abA.slice(1).every((x) => !x), `artista: 5 partes, só a primeira aberta (${abA.map(Number).join('')})`);
-    ok(!(await p.$('#form [data-k="disponibilidade"]')) && !!(await p.$('#dispFicha')), 'artista: sem a observação de disponibilidade; o calendário continua');
-    ok(await p.isDisabled('#enviar') && /falta/i.test(await p.textContent('#faltaEnviar')) && !/Nome artístico/.test(await p.textContent('#faltaEnviar')), 'artista: Enviar desabilitado dizendo o que falta (o nome artístico já vem do cadastro)');
-    await p.fill('#form [data-k="nome_artistico"]', 'Bia Etapas'); await p.waitForTimeout(1600);
-    ok((Object.values((await db()).insc)[0]?.dados || {}).nome_artistico === 'Bia Etapas' && Object.values((await db()).insc)[0]?.status === 'rascunho', 'artista: rascunho salvo sozinho no banco, sem enviar');
-    // "Salvar esta parte" incompleta: guarda o rascunho, mas avisa em amarelo o que falta pelo nome e marca em vermelho.
-    await p.fill('#form [data-k="release"]', 'x'); await p.click('[data-parte="0"] [data-salvar-parte]'); await p.waitForTimeout(700);
+    ok(!(await p.$('#form [data-k="disponibilidade"]')) && !(await p.$('#dispFicha')), 'artista: sem a observação de disponibilidade e sem o calendário na ficha (fica na aba Disponibilidade)');
+    // 01/12/2026: a ficha do artista não tem "Enviar" (sem curadoria): diz o que falta para ficar completa.
+    ok(!(await p.$('#enviar')) && /Para a ficha ficar completa, falta/.test(await p.textContent('#faltaEnviar')) && !/Nome artístico/.test(await p.textContent('#faltaEnviar')), 'artista: sem "Enviar"; a ficha diz o que falta (o nome artístico já vem do cadastro)');
+    await p.$eval('#form [data-parte="3"]', (d) => { d.open = true; }); await p.fill('#form [data-k="nome_artistico"]', 'Bia Etapas'); await p.waitForTimeout(1600);
+    ok((Object.values((await db()).insc)[0]?.dados || {}).nome_artistico === 'Bia Etapas' && Object.values((await db()).insc)[0]?.status === 'rascunho', 'artista: ficha salva sozinha no banco, sem enviar');
+    // "Salvar esta parte" incompleta: guarda, mas avisa em amarelo o que falta pelo nome e marca em vermelho.
+    await p.fill('#form [data-k="integrantes"]', '2'); await p.click('[data-parte="0"] [data-salvar-parte]'); await p.waitForTimeout(700);
     const msgP = await p.textContent('[data-parte="0"] [data-parte-msg]');
-    ok(/^⚠ Atenção: Rascunho salvo às \d\d:\d\d\. Para completar esta parte: /.test(msgP) && /Release curto precisa de pelo menos 200 caracteres \(agora tem 1\)/.test(msgP) && /escolha a cidade onde mora/.test(msgP) && !/Feito/.test(msgP)
-      && await p.$eval('[data-parte="0"] [data-parte-msg]', (e) => e.classList.contains('atencao')), `parte incompleta: rascunho salvo, em amarelo, dizendo o que falta pelo nome (${msgP.slice(0, 160)}…)`);
-    ok(await p.$eval('#form [data-k="release"]', (e) => e.classList.contains('campo-falta')) && await p.$eval('#form [data-k="estado"]', (e) => e.classList.contains('campo-falta')), 'parte incompleta: os campos que faltam ficam em vermelho');
-    ok((await p.textContent('[data-parte="0"] [data-parte-n]')).trim() === '1' && /Release curto precisa/.test(await p.textContent('#faltaEnviar')) && await p.isDisabled('#enviar'), 'mínimo de caracteres conta como incompleto na parte e no Enviar');
-    ok((Object.values((await db()).insc)[0]?.dados || {}).release === 'x', 'mesmo incompleta, a parte foi guardada como rascunho');
-    await p.$eval('#form [data-parte="4"]', (d) => { d.open = true; }); await p.click('[data-parte="4"] [data-salvar-parte]'); await p.waitForTimeout(700);
-    const msgC = await p.textContent('[data-parte="4"] [data-parte-msg]');
-    ok(/marque a autorização de uso dos dados/.test(msgC) && await p.$eval('#form [data-k="aceite"]', (e) => e.closest('.fcheck').classList.contains('campo-falta')) && /Autorizo o Tranquilo/.test(await p.textContent('#faltaEnviar')), `caixa obrigatória: conta como falta e fica em vermelho (${msgC.slice(0, 120)}…)`);
-    // Valor antigo da observação de disponibilidade não se perde ao salvar.
-    await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('tq-demo-v1')); Object.values(d.insc)[0].dados.disponibilidade = 'Só a partir de março'; localStorage.setItem('tq-demo-v1', JSON.stringify(d)); });
+    ok(/^⚠ Atenção: Salvo às \d\d:\d\d\. Para completar esta parte: /.test(msgP) && /preencha Quantos instrumentos/.test(msgP) && /rider/.test(msgP) && !/Feito/.test(msgP)
+      && await p.$eval('[data-parte="0"] [data-parte-msg]', (e) => e.classList.contains('atencao')), `parte incompleta: salva, em amarelo, dizendo o que falta pelo nome (${msgP.slice(0, 160)}…)`);
+    ok(await p.$eval('#form [data-k="instrumentos"]', (e) => e.classList.contains('campo-falta')), 'parte incompleta: os campos que faltam ficam em vermelho');
+    await p.$eval('#form [data-parte="4"]', (d) => { d.open = true; }); await p.fill('#form [data-k="release"]', 'x'); await p.click('[data-parte="4"] [data-salvar-parte]'); await p.waitForTimeout(700);
+    const msgR = await p.textContent('[data-parte="4"] [data-parte-msg]');
+    ok(/Release precisa de pelo menos 200 caracteres \(agora tem 1\)/.test(msgR) && (await p.textContent('[data-parte="4"] [data-parte-n]')).trim() === '5' && /Release precisa/.test(await p.textContent('#faltaEnviar')), 'mínimo de caracteres conta como incompleto na parte e na lista do que falta');
+    ok((Object.values((await db()).insc)[0]?.dados || {}).release === 'x', 'mesmo incompleta, a parte foi guardada');
+    await p.$eval('#form [data-parte="3"]', (d) => { d.open = true; }); await p.click('[data-parte="3"] [data-salvar-parte]'); await p.waitForTimeout(700);
+    const msgC = await p.textContent('[data-parte="3"] [data-parte-msg]');
+    ok(/preencha a chave Pix, ou banco, agência e conta/.test(msgC) && await p.$eval('#form [data-k="pg_pix"]', (e) => e.classList.contains('campo-falta')) && /Pagamento: chave Pix/.test(await p.textContent('#faltaEnviar')), `pagamento: Pix ou banco conta como falta e fica em vermelho (${msgC.slice(0, 120)}…)`);
+    // Valor antigo da observação de disponibilidade (e outros campos que saíram da ficha) não se perde ao salvar.
+    await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('tq-demo-v1')); Object.assign(Object.values(d.insc)[0].dados, { disponibilidade: 'Só a partir de março', generos: 'MPB' }); localStorage.setItem('tq-demo-v1', JSON.stringify(d)); });
     await p.reload(); await pular(); await ir('inscricao'); await p.waitForSelector('#form details[data-parte]');
-    await p.fill('#form [data-k="generos"]', 'MPB e samba'); await p.waitForTimeout(1600);
-    ok((Object.values((await db()).insc)[0]?.dados || {}).disponibilidade === 'Só a partir de março', 'artista: a observação antiga de disponibilidade continua guardada');
+    await p.$eval('#form [data-parte="1"]', (d) => { d.open = true; }); await p.fill('#form [data-k="alergias"]', 'nenhuma'); await p.waitForTimeout(1600);
+    const dd = (Object.values((await db()).insc)[0]?.dados || {});
+    ok(dd.disponibilidade === 'Só a partir de março' && dd.generos === 'MPB' && dd.alergias === 'nenhuma', 'artista: o que saiu da ficha (observação de disponibilidade, gêneros) continua guardado');
   } catch (e) { ok(false, 'quebrou: ' + e.message.split('\n')[0]); }
   ok(!erros.length, 'sem erro JS ' + erros.join(' | '));
   console.log(res.join('\n')); await b.close();

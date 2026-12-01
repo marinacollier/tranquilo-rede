@@ -81,8 +81,10 @@ await como(art, async () => {
   await q(`update inscricoes_artistas set status = 'em_curadoria' where user_id = $1`, [art]);
   const s = (await q(`select status from inscricoes_artistas where user_id = $1`, [art])).rows[0].status;
   reg('A10', 'artista reenvia após ajustes (transição legítima)', 'em_curadoria', s, s === 'em_curadoria');
-  const t = await tenta(() => q(`update inscricoes_artistas set dados = '{}' where user_id = $1`, [art]));
-  reg('A11', 'artista edita inscrição em análise', 'recusado', n(t), !t.ok);
+  // v41 (01/12/2026): sem curadoria no portal, a ficha enviada muda direto e não volta para a fila (o status fica).
+  const t = await tenta(() => q(`update inscricoes_artistas set dados = '{"nome_artistico":"Nova"}' where user_id = $1`, [art]));
+  const s2 = (await q(`select status from inscricoes_artistas where user_id = $1`, [art])).rows[0].status;
+  reg('A11', 'artista edita a ficha já enviada (v41: sem fila de aprovação)', 'aceito, status mantido', `${n(t)} · status ${s2}`, t.ok && s2 === 'em_curadoria');
 });
 
 // ---------- perfis ----------

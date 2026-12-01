@@ -5,7 +5,7 @@
 // Só monta as linhas (texto puro, sem HTML): a tela fica em src/conta.js (feito e meu_hist).
 "use strict";
 (function (g) {
-  const TIPOS = [["ficha", "Ficha e cadastro"], ["curadoria", "Curadoria"], ["casas", "Casas"], ["treinos", "Treinamentos"], ["datas", "Datas"],
+  const TIPOS = [["ficha", "Ficha e cadastro"], ["curadoria", "Artistas"], ["casas", "Casas"], ["treinos", "Treinamentos"], ["datas", "Datas"],
     ["contratos", "Contratos"], ["campanhas", "Campanhas"], ["materiais", "Materiais e documentos"], ["convites", "Convites e equipe"],
     ["disponibilidade", "Disponibilidade"], ["passos", "Próximos passos"], ["pedidos", "Pedidos de atualização"], ["outros", "Outros"]];
   const NOME_TIPO = Object.fromEntries(TIPOS);
@@ -50,10 +50,10 @@
     // Ficha da artista e cadastro da casa
     for (const i of L_(d.insc)) {
       const nm = i.nome || i.dados?.nome_artistico || "artista";
-      if (eqp && i.avaliado_por === eu) add(i.avaliado_em, "curadoria", `Curadoria de ${nm}`, f(o.statusInsc, i.status), { abrir: "insc:" + i.id });
+      if (eqp && i.avaliado_por === eu) add(i.avaliado_em, "curadoria", `Situação de ${nm}`, f(o.statusInsc, i.status), { abrir: "insc:" + i.id });
       if (!eqp && i.user_id === eu) {
         add(i.criado_em, "ficha", "Começou a sua ficha de artista", "", { ir: "inscricao" });
-        add(i.enviado_em, "ficha", "Enviou a ficha para a curadoria", "", { ir: "inscricao" });
+        add(i.enviado_em, "ficha", "Enviou a ficha", "", { ir: "inscricao" });
         if (i.atualizado_em && (!i.enviado_em || seg(i.atualizado_em, i.enviado_em) > 60) && (!i.criado_em || seg(i.atualizado_em, i.criado_em) > 60)) add(i.atualizado_em, "ficha", "Salvou a ficha", "", { ir: "inscricao" });
       }
     }

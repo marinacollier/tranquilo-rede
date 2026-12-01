@@ -2,7 +2,8 @@
 // no modo demonstração com o pacote real da equipe (agenda e histórico do Notion) e as bases (src/bases.json):
 // Gui vê casas com data e sem Ficha → pré-ficha pelo Notion ("do Notion" / "falta") → "Solicitar à casa" (convite +
 // proposta, WhatsApp pronto) → a casa cria a conta e a Ficha já nasce preenchida. Isa vê artistas dos line-ups e a fila
-// do Notion; Bruno, as datas com vendas abertas sem campanha. Casas e Curadoria listam as pré-fichas (começam fechadas).
+// do Notion (a fila de curadoria do Notion saiu em 01/12/2026: a curadoria é fora do portal); Bruno, as datas com vendas
+// abertas sem campanha. Casas e Fichas dos artistas listam as pré-fichas (começam fechadas).
 const { chromium } = require('playwright');
 const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok = (c, m) => { res.push((c ? 'OK    ' : 'FALHA ') + m); if (!c) process.exitCode = 1; };
 const linhas = require('fs').readFileSync(process.env.ACESSOS || '/tmp/tq-acessos.tsv', 'utf8').trim().split('\n').map((l) => l.split('\t'));
@@ -81,13 +82,13 @@ const codEq = linhas.find(([t]) => t === 'equipe')[1];
     await pacote(); await ir('hoje'); await p.waitForTimeout(900);
     t = await app();
     ok(/Convidar artista e pedir os dados/.test(t), 'Isa: artistas do line-up das próximas datas sem conta');
-    ok(/Decidir na fila de curadoria do Notion/.test(t), 'Isa: fila de curadoria do Notion');
+    ok(!/fila de curadoria|Avaliar na curadoria/i.test(t), 'Isa: sem fila de curadoria (01/12/2026: a curadoria é feita fora do portal)');
     ok(/Completar line-up|Sugestões por histórico/.test(t), 'Isa: line-up incompleto ou sugestões por histórico');
     await p.click('.bloco-acao:has(h3:text("Convidar artista e pedir os dados")) [data-abrir^="pf:artista|"]'); await p.waitForSelector('#dlg[open] .pf-ficha', { timeout: 5000 });
-    ok(/inscrição já preenchidos pelo Notion/.test(await p.textContent('#dlgIn')) && !!(await p.$('#dlgIn [data-pp-novo^="artista|pf:"]')), 'pré-inscrição da artista com "Solicitar à artista"');
+    ok(/ficha já preenchidos pelo Notion/.test(await p.textContent('#dlgIn')) && !!(await p.$('#dlgIn [data-pp-novo^="artista|pf:"]')), 'pré-inscrição da artista com "Solicitar à artista"');
     await p.keyboard.press('Escape');
-    await ir('curadoria'); await p.waitForSelector('#pfBloco-artista', { timeout: 8000 });
-    ok(!(await p.$('#pfBloco-artista .pf-item')), 'Curadoria: bloco das artistas reais começa fechado');
+    await ir('fichas_artistas'); await p.waitForSelector('#pfBloco-artista', { timeout: 8000 });
+    ok(!(await p.$('#pfBloco-artista .pf-item')), 'Fichas dos artistas: bloco das artistas reais começa fechado');
 
     // ---------- Bruno (Marketing) ----------
     await como({ id: 'u-bruno', email: 'bruno@real.test', nome: 'Bruno Real', tipo: 'equipe', areas: ['marketing'] });

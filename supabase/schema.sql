@@ -3871,3 +3871,146 @@ begin
 end $$;
 revoke all on function enviar_candidatura(jsonb, jsonb) from public;
 grant execute on function enviar_candidatura(jsonb, jsonb) to anon, authenticated;
+
+-- =====================================================================
+-- v41: área do artista sem curadoria e sem aprovação (decisão da Marina com a Isa, 01/12/2026). Idempotente.
+-- O artista que entra no portal já foi validado pela curadoria (feita fora do portal) e já aceitou a proposta.
+-- 1. A ficha do artista muda a qualquer momento e nunca volta para fila de aprovação. Só "encerrada" trava. O status
+--    antigo (rascunho, em_curadoria, aprovada…) fica guardado como histórico e o portal não usa mais; o artista continua
+--    sem conseguir mudar o próprio status (nada de autoaprovação) e nenhuma coluna ou dado é apagado.
+-- 2. Dados sensíveis da ficha (CPF/CNPJ, endereço, CEP, CPF e RG do representante, banco/Pix e os documentos de quem
+--    viaja) ficam em artistas_sensiveis: leem só o próprio artista, a Agenda e a administração. A ficha
+--    (inscricoes_artistas.dados), que toda a equipe lê (Operações, Agenda, Marketing), não guarda essas chaves.
+-- 3. Acesso na Ingresse: o artista informa os e-mails na ficha (dados.ingresse_emails); a Agenda marca que liberou
+--    (inscricoes_artistas.ingresse_acesso = {emails, em, por}); o artista lê o aviso. Testes: tests/artista-ficha.test.mjs.
+-- =====================================================================
+alter table inscricoes_artistas add column if not exists ingresse_acesso jsonb;
+
+-- Chaves da ficha que só o artista, a Agenda e a administração leem (as mesmas de SENSIVEIS_ARTISTA em src/conta.js).
+create or replace function chaves_sensiveis_artista() returns text[]
+language sql immutable set search_path = public as $$
+  select array['ct_documento', 'ct_endereco', 'ct_cep', 'repr_cpf', 'repr_rg', 'pg_titular', 'pg_banco', 'pg_agencia', 'pg_conta', 'pg_pix', 'viajantes_docs']
+$$;
+grant execute on function chaves_sensiveis_artista() to authenticated;
+
+create table if not exists artistas_sensiveis (
+  user_id uuid primary key default auth.uid() references perfis (id) on delete cascade,
+  dados jsonb not null default '{}'::jsonb,
+  atualizado_em timestamptz not null default now()
+);
+alter table artistas_sensiveis enable row level security;
+drop policy if exists asens_ler on artistas_sensiveis;
+create policy asens_ler on artistas_sensiveis for select using (user_id = auth.uid() or area_ok('agenda'));
+drop policy if exists asens_criar on artistas_sensiveis;
+create policy asens_criar on artistas_sensiveis for insert with check (user_id = auth.uid() and exists (select 1 from perfis where id = auth.uid() and tipo = 'artista'));
+drop policy if exists asens_editar on artistas_sensiveis;
+create policy asens_editar on artistas_sensiveis for update using (user_id = auth.uid()) with check (user_id = auth.uid());
+revoke all on artistas_sensiveis from anon;
+grant select, insert, update on artistas_sensiveis to authenticated;
+
+-- Guarda só as chaves conhecidas, como texto curto (e a lista de documentos de quem viaja), e trava a ficha encerrada.
+create or replace function artistas_sensiveis_carimbo() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare limpo jsonb := '{}'::jsonb; k text; v jsonb;
+begin
+  if tg_op = 'UPDATE' then new.user_id := old.user_id; end if;
+  if exists (select 1 from inscricoes_artistas where user_id = new.user_id and status::text = 'encerrada') then
+    raise exception 'Participação encerrada: a ficha não muda mais. Fale com a equipe do Tranquilo.';
+  end if;
+  foreach k in array chaves_sensiveis_artista() loop
+    v := coalesce(new.dados, '{}'::jsonb) -> k;
+    if v is null or jsonb_typeof(v) = 'null' then continue; end if;
+    if k = 'viajantes_docs' then
+      if jsonb_typeof(v) = 'array' then
+        limpo := limpo || jsonb_build_object(k, coalesce((select jsonb_agg(jsonb_build_object('cpf', left(coalesce(e.x ->> 'cpf', ''), 40),
+          'rg', left(coalesce(e.x ->> 'rg', ''), 40), 'nascimento', left(coalesce(e.x ->> 'nascimento', ''), 20)) order by e.i)
+          from jsonb_array_elements(v) with ordinality as e(x, i) where jsonb_typeof(e.x) = 'object' and e.i <= 30), '[]'::jsonb));
+      end if;
+    elsif jsonb_typeof(v) in ('string', 'number') then
+      limpo := limpo || jsonb_build_object(k, left(btrim(v #>> '{}'), 300));
+    end if;
+  end loop;
+  new.dados := limpo; new.atualizado_em := now();
+  return new;
+end $$;
+revoke all on function artistas_sensiveis_carimbo() from public, anon, authenticated;
+drop trigger if exists trg_asens on artistas_sensiveis;
+create trigger trg_asens before insert or update on artistas_sensiveis for each row execute function artistas_sensiveis_carimbo();
+drop trigger if exists trg_auditoria on artistas_sensiveis;
+create trigger trg_auditoria after insert or update or delete on artistas_sensiveis for each row execute function registrar_auditoria();
+
+-- A ficha que toda a equipe lê nunca guarda as chaves sensíveis (roda depois de trg_inscricao e trg_inscricao_alinks).
+create or replace function inscricao_sem_sensiveis() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  new.dados := coalesce(new.dados, '{}'::jsonb) - chaves_sensiveis_artista();
+  return new;
+end $$;
+revoke all on function inscricao_sem_sensiveis() from public, anon, authenticated;
+drop trigger if exists trg_inscricao_asens on inscricoes_artistas;
+create trigger trg_inscricao_asens before insert or update on inscricoes_artistas for each row execute function inscricao_sem_sensiveis();
+
+-- antes_inscricao (última versão, v41): igual à v35, mas a ficha enviada não trava mais (só a encerrada) e a Agenda
+-- marca o acesso na Ingresse.
+create or replace function antes_inscricao() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare r jsonb;
+begin
+  new.atualizado_em := now();
+  if tg_op = 'UPDATE' and new.dados is distinct from old.dados and proposta_aplicando('artista', old.user_id, old.dados, new.dados) then
+    new.user_id := old.user_id; new.status := old.status; new.parecer := old.parecer; new.nota_interna := old.nota_interna;
+    new.avaliado_por := old.avaliado_por; new.avaliado_em := old.avaliado_em; new.criado_em := old.criado_em; new.enviado_em := old.enviado_em;
+    new.ingresse_acesso := old.ingresse_acesso;
+    r := pre_curadoria(new.dados);
+    new.score := (r ->> 'score')::int; new.faixa := r ->> 'faixa'; new.score_detalhe := r -> 'detalhe'; new.alertas := r -> 'alertas';
+    return new;
+  end if;
+  if eh_equipe() and tg_op = 'UPDATE' and new.user_id <> auth.uid() then
+    if (new.status is distinct from old.status or new.parecer is distinct from old.parecer) and not area_ok('agenda') then
+      raise exception 'Mudar a situação do artista (encerrar ou reativar) e escrever a mensagem para ele é da área de Agenda (ou da administração).' using errcode = '42501';
+    end if;
+    if new.ingresse_acesso is distinct from old.ingresse_acesso then
+      if not area_ok('agenda') then
+        raise exception 'Dar acesso na Ingresse é da área de Agenda (ou da administração).' using errcode = '42501';
+      end if;
+      if new.ingresse_acesso is not null then
+        if jsonb_typeof(new.ingresse_acesso -> 'emails') is distinct from 'array' then raise exception 'Informe os e-mails liberados na Ingresse.'; end if;
+        new.ingresse_acesso := jsonb_build_object('emails', (select coalesce(jsonb_agg(lower(left(btrim(e #>> '{}'), 200))), '[]'::jsonb)
+            from jsonb_array_elements(new.ingresse_acesso -> 'emails') with ordinality as x(e, i) where jsonb_typeof(e) = 'string' and i <= 20),
+          'em', now(), 'por', auth.uid());
+      end if;
+    end if;
+    new.user_id := old.user_id; new.criado_em := old.criado_em; new.enviado_em := old.enviado_em;
+    if eh_adm() and new.dados is distinct from old.dados then
+      r := pre_curadoria(new.dados);
+      new.score := (r ->> 'score')::int; new.faixa := r ->> 'faixa'; new.score_detalhe := r -> 'detalhe'; new.alertas := r -> 'alertas';
+    else
+      new.dados := old.dados;
+      new.score := old.score; new.faixa := old.faixa; new.score_detalhe := old.score_detalhe; new.alertas := old.alertas;
+    end if;
+    if new.status is distinct from old.status then new.avaliado_por := auth.uid(); new.avaliado_em := now();
+    else new.avaliado_por := old.avaliado_por; new.avaliado_em := old.avaliado_em; end if;
+    return new;
+  end if;
+  if tg_op = 'UPDATE' then
+    -- v41: sem fila de aprovação. A ficha muda a qualquer momento; só a participação encerrada trava.
+    if old.status::text = 'encerrada' and new.dados is distinct from old.dados then
+      raise exception 'Participação encerrada: a ficha não muda mais. Fale com a equipe do Tranquilo.';
+    end if;
+    if new.user_id is distinct from old.user_id then raise exception 'A ficha não muda de dono.' using errcode = '42501'; end if;
+    new.parecer := old.parecer; new.nota_interna := old.nota_interna;
+    new.avaliado_por := old.avaliado_por; new.avaliado_em := old.avaliado_em;
+    new.criado_em := old.criado_em; new.enviado_em := old.enviado_em; new.ingresse_acesso := old.ingresse_acesso;
+    -- O artista nunca muda o próprio status (nem volta para a fila): só rascunho → em_curadoria, como antes.
+    if old.status::text not in ('rascunho', 'ajustes') or new.status::text not in ('rascunho', 'em_curadoria') then new.status := old.status; end if;
+  else
+    new.parecer := null; new.nota_interna := null; new.avaliado_por := null; new.avaliado_em := null;
+    new.criado_em := now(); new.enviado_em := null; new.ingresse_acesso := null;
+    if new.status::text not in ('rascunho', 'em_curadoria') then new.status := 'rascunho'; end if;
+  end if;
+  r := pre_curadoria(new.dados);
+  new.score := (r ->> 'score')::int; new.faixa := r ->> 'faixa';
+  new.score_detalhe := r -> 'detalhe'; new.alertas := r -> 'alertas';
+  if new.status::text = 'em_curadoria' and (tg_op = 'INSERT' or old.status::text <> 'em_curadoria') then new.enviado_em := now(); end if;
+  return new;
+end $$;

@@ -1,5 +1,5 @@
 // Modelo de trabalho de cada papel (pedido da Marina, 18/11/2026): o mesmo formato da campanha do Bruno para todos.
-// Para cada papel (Gui · Operações, Isa · Agenda e curadoria, Bruno · Marketing, casa com as funções da equipe, artista):
+// Para cada papel (Gui · Operações, Isa · Agenda, Bruno · Marketing, casa com as funções da equipe, artista):
 //   1. PADRÃO: a sequência de ações por data (D-35 … D+3), com quem faz, prazo e o que conta como feito;
 //   2. AÇÃO FUNCIONANDO: o próximo passo quando está tudo em dia;
 //   3. AÇÃO SOS: regras de alerta com a ação de socorro pronta (cobrar no WhatsApp, escalar para a adm, trocar artista);
@@ -14,7 +14,7 @@
 
   const PAPEIS = {
     operacoes: { nome: "Operações", pessoa: "Gui", faz: "habilitação e treinamento da casa, contrato da casa e prontidão da noite" },
-    agenda: { nome: "Agenda e curadoria", pessoa: "Isa", faz: "line-up, contratos dos artistas e cronograma da noite" },
+    agenda: { nome: "Agenda", pessoa: "Isa", faz: "line-up, contratos dos artistas e cronograma da noite" },
     marketing: { nome: "Marketing", pessoa: "Bruno", faz: "campanha da data, briefings e material da noite" },
     casa: { nome: "Casa", pessoa: "a casa", faz: "o passo a passo da data, dividido pelas funções da equipe (líder, anfitrião, social media, som e porta)" },
     artista: { nome: "Artista", pessoa: "o artista", faz: "contrato, rider, logística, campanha e o show" },
