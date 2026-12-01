@@ -30,7 +30,7 @@ const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok
     await sair();
     await entrar('adm'); await ir('piloto'); await q.waitForSelector('[data-piloto]', { timeout: 6000 });
     const t = await q.textContent('#app');
-    ok(/Piloto com parceiros/.test(t) && /Casa Com Conta/.test(t) && /Casa Sem Conta/.test(t) && !/Casa Distante/.test(t), 'adm: candidatas são as casas com data nas próximas 3 semanas');
+    ok(/Casas a convidar/.test(t) && /Casa Com Conta/.test(t) && /Casa Sem Conta/.test(t) && !/Casa Distante/.test(t), 'adm: candidatas são as casas com data nas próximas 3 semanas');
     ok(/✅ casa já tem conta/.test(t) && /casa ainda sem conta/.test(t), 'adm: mostra quem já tem conta');
     await q.click('[data-piloto="Casa Sem Conta"]'); await q.waitForTimeout(300);
     ok(/1 casa escolhida/.test(await q.textContent('#app')) && !!(await q.$('[data-piloto-convidar="casa|Casa Sem Conta"]')), 'adm: escolhe a casa do piloto e aparecem os convites');
