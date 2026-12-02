@@ -68,6 +68,17 @@ const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok
     ok(so.length === 1 && so[0].sit === 'atrasada' && /Teo Atrasado/.test(so[0].txt), `filtro "Só atrasadas": só a campanha do Teo (${so.length} linha)`);
     await p.click('[data-camp-art-filtro="todas"]'); await p.waitForTimeout(200);
     ok((await linhas()).filter((l) => /Lia Moreno|Teo Atrasado|Nara Sem Conta/.test(l.txt)).length === 4, 'filtro "Todas" volta as 4 linhas');
+    // 1b. Hoje do Marketing: bloco "Cobrar campanha de artista atrasada" com o Teo; a Agenda (Isa) não vê.
+    await ir('hoje'); await p.waitForTimeout(500);
+    const hojeMk = await p.textContent('#app');
+    ok(/Cobrar campanha de artista atrasada/.test(hojeMk) && /Teo Atrasado/.test(hojeMk) && /3 passos atrasados/.test(hojeMk), 'Hoje do Marketing: bloco "Cobrar campanha de artista atrasada" com o Teo (3 passos atrasados)');
+    await semear('mk', ['agenda']);
+    await p.reload(); await p.waitForTimeout(900); await pular(); await p.keyboard.press('Escape');
+    await ir('hoje'); await p.waitForTimeout(500);
+    ok(!/Cobrar campanha de artista atrasada/.test(await p.textContent('#app')), 'Hoje da Agenda (Isa): sem o bloco de campanha de artista');
+    await semear('mk', ['marketing']);
+    await p.reload(); await p.waitForTimeout(900); await pular(); await p.keyboard.press('Escape');
+    await ir('campanhas'); await p.waitForSelector('table[data-tbl="campArt"]', { timeout: 6000 });
     // 2. Link para a ficha do artista.
     await p.click('table[data-tbl="campArt"] [data-abrir="insc:i-lia"]'); await p.waitForTimeout(700);
     ok(await p.evaluate(() => document.querySelector('#dlg')?.open) && /Lia Moreno/.test(await p.textContent('#dlg')), '"Abrir a ficha" abre a ficha da Lia Moreno');
