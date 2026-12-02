@@ -1,0 +1,34 @@
+name: Dar área de equipe (homolog e produção)
+
+# Roda quando .github/promover-equipe.txt muda na main. O arquivo guarda só o SHA-256 do e-mail e a área.
+# A conta precisa existir (convite ou link de acesso já enviado). O log só mostra contagens.
+on:
+  push:
+    branches: [main]
+    paths: ['.github/promover-equipe.txt']
+
+permissions:
+  contents: write
+
+jobs:
+  promover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/promover-equipe.mjs
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        continue-on-error: true
+        id: p
+      - name: Guardar resultado (só contagens, sem e-mail nem chave)
+        run: |
+          node scripts/promover-equipe.mjs > /tmp/r.txt 2>&1 || true
+          grep -E '^(OK|FALHA)' /tmp/r.txt > /tmp/s.txt || true; echo "commit $GITHUB_SHA" >> /tmp/s.txt
+          mkdir -p /tmp/g && mv /tmp/s.txt /tmp/g/resultado.txt && cd /tmp/g && git init -q -b promover-resultado && git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm resultado
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" promover-resultado
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
