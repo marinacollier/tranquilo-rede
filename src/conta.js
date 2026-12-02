@@ -3118,6 +3118,7 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
       return `<div class="tag">Campanhas</div><h1>Campanhas das casas</h1><p class="sub"><b>O que é seu aqui:</b> acompanhar se cada casa está fazendo os dias da campanha, cobrar a casa quando um dia atrasar e ajustar o dia quando o plano mudar.</p>
       <p class="muted" style="font-size:13px">A casa vê exatamente estes dias e marca "Feito" do lado dela. Toque numa casa para abrir os dias; atrasado = dia que já passou sem "Feito".</p>
       ${lista.length ? `<div class="camp-lista">${lista.map((c) => cartaoCampanha(c, H, feitos, "equipe")).join("")}</div>` : vazio("Nenhuma campanha carregada", "Carregue a campanha de uma casa logo abaixo, com a página ou o arquivo de dados do Bruno.", "", "campanhas")}
+      ${temArea("marketing") ? campanhasDosArtistas() : ""}
       ${linksSejaParceira()}
       ${formCampanha(H)}
       ${coberturaCasas(H)}`;
@@ -3431,6 +3432,43 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
         { t: "Campanha", v: (r) => r.and ? r.and.feitos / (r.and.dias || 1) : -1, h: (r) => r.and ? `${r.and.feitos}/${r.and.dias}${r.and.atrasados ? ` <span class="badge b-crit">${r.and.atrasados} atrasado${r.and.atrasados > 1 ? "s" : ""}</span>` : ""}` : `<span class="muted">sem campanha</span>` },
         { t: "Leituras pendentes", n: 1, v: (r) => r.faltam, h: (r) => r.faltam ? `<span class="badge b-warn">${r.faltam}</span>` : "0" },
       ], linhas, { i: 0, dir: 1 }, "")}`;
+  }
+  // ---------- Campanhas dos artistas (reunião com o Bruno, 02/12/2026) ----------
+  // A campanha do artista (R.CAMPANHA_ARTISTA, por formato: Descubra ou Apresenta) é marcada pelo próprio artista nos
+  // passos da data e só aparecia no lado dele e na área de Artistas. Aqui o Marketing acompanha, só leitura, por data dos
+  // próximos 45 dias e por artista do line-up. Reaproveita modeloDatas (datas do portal e do Notion, checklist e contratos
+  // já carregados em S.eq): nenhuma consulta nova e nenhuma mudança no banco (a equipe já lê checklist e datas_portal).
+  const CAMP_ART_DIAS = 45;
+  const SIT_CAMP_ART = { atrasada: ["b-crit", "atrasada", 0], nao_comecou: ["b-warn", "não começou", 1], sem_conta: ["", "artista sem conta", 2], em_dia: ["b-good", "em dia", 3] };
+  const tituloCampArt = (t) => String(t || "").replace(/^Campanha\s*(·|:)\s*/, "");
+  /** Uma linha por artista do line-up de cada data futura: feitos/total, atrasados (pelo D-n), próximo passo e situação. */
+  function linhasCampanhaArtistas(E) {
+    const k = (x) => String(x || "").replace(/\s+/g, " ").trim().toLowerCase();
+    return modeloDatas(E, [0, CAMP_ART_DIAS]).flatMap(({ e, ref, artistas }) => artistas.map((a, i) => {
+      const lista = R.CAMPANHA_ARTISTA[e.m] || R.CAMPANHA_ARTISTA[R.produtoBase(e.m) || "Descubra"] || [];
+      const ps = a.user_id ? a.passos.filter((p) => /^camp_/.test(p.chave)) : [];
+      const feitos = ps.filter((p) => p.feito).length, atrasados = ps.filter((p) => p.atrasado), proximo = MD().proximo(ps);
+      const sit = !a.user_id ? "sem_conta" : atrasados.length ? "atrasada" : !feitos ? "nao_comecou" : "em_dia";
+      const ficha = (E.insc || []).find((x) => (a.user_id && x.user_id === a.user_id) || (!a.user_id && k(nomeArtista(x)) === k(a.nome)));
+      return { e, casa: e.h || ref || "", nome: a.nome, ordem: i + 1, user_id: a.user_id, total: lista.length, feitos, atrasados, proximo, sit, ficha };
+    }));
+  }
+  function campanhasDosArtistas() {
+    const cab = `<h2 id="campArt">Campanhas dos artistas</h2><p class="sub">A campanha de cada artista do line-up, nas datas dos próximos ${CAMP_ART_DIAS} dias: o que o artista já marcou como feito nos passos da data dele. Só leitura: quem marca é o artista. Atrasado = passo com o prazo (D-n) vencido sem “Feito”.</p>`;
+    const E = S.eq; if (!E) return `${cab}<p class="muted" style="font-size:13px">Carregando as campanhas dos artistas…</p>`;
+    const L = linhasCampanhaArtistas(E), n = (s) => L.filter((l) => l.sit === s).length;
+    if (!L.length) return `${cab}${vazio("Nenhum artista em data dos próximos " + CAMP_ART_DIAS + " dias", "Quando uma data tiver line-up, a campanha de cada artista aparece aqui.", "", "campanhas")}`;
+    const datas = new Set(L.map((l) => l.e.id)).size;
+    return `${cab}<div class="stats">${kpi(datas, datas === 1 ? "data" : "datas")}${kpi(L.length, "artistas no line-up")}${kpi(n("atrasada"), "com campanha atrasada")}${kpi(n("nao_comecou"), "não começaram")}${kpi(n("sem_conta"), "sem conta no portal")}</div>
+      ${tabela("campArt", [
+        { t: "Data", v: (l) => l.e.d + String(l.ordem).padStart(2, "0"), h: (l) => `<b>${dm(l.e.d)}</b><div class="muted" style="font-size:12px">${esc(l.e.m || "")}${l.casa ? " · " + esc(l.casa) : ""}${l.e.c ? " · " + esc(l.e.c) : ""}</div>` },
+        { t: "Artista", v: (l) => l.nome, h: (l) => `<b>${esc(l.nome)}</b> <span class="muted" style="font-size:12px">${l.ordem}º</span>` },
+        { t: "Campanha", n: 1, v: (l) => l.user_id ? l.feitos / (l.total || 1) : -1, h: (l) => l.user_id ? `${l.feitos}/${l.total} feitos` : `<span class="muted">–/${l.total}</span>` },
+        { t: "Atrasados", n: 1, v: (l) => l.atrasados.length, h: (l) => l.atrasados.length ? `<span class="badge b-crit">${l.atrasados.length}</span><div class="muted" style="font-size:12px">${l.atrasados.map((p) => `${MD().rotuloD(p.dias)}: ${esc(tituloCampArt(p.titulo))}`).join("<br>")}</div>` : "0" },
+        { t: "Próximo", v: (l) => l.proximo?.prazo || "9999", h: (l) => l.proximo ? `<span style="font-size:13px">${MD().rotuloD(l.proximo.dias)} · ${dm(l.proximo.prazo)}: ${esc(tituloCampArt(l.proximo.titulo))}</span>` : l.user_id ? "–" : `<span class="muted" style="font-size:12px">convide o artista para o portal</span>` },
+        { t: "Situação", v: (l) => SIT_CAMP_ART[l.sit][2], h: (l) => `<span class="badge ${SIT_CAMP_ART[l.sit][0]}" data-camp-art-sit="${l.sit}">${SIT_CAMP_ART[l.sit][1]}</span>` },
+        { t: "", v: () => 0, h: (l) => l.ficha ? `<button class="btn sm" data-abrir="insc:${esc(l.ficha.id)}">Abrir a ficha</button>` : `<span class="muted" style="font-size:12px">sem ficha</span>` },
+      ], L, { i: 0, dir: 1 }, "")}`;
   }
   // Depois de carregar a campanha: pede ciência numa versão nova do material "campanha-<identificador>" (cria se não houver).
   async function pedirCienciaCampanha(d) {
