@@ -13,7 +13,9 @@ import { createHash } from 'node:crypto';
 const tok = process.env.SUPABASE_ACCESS_TOKEN, MODO = process.env.MODO || 'criar', HASH = (process.env.SENHA_HASH || '').trim();
 if (!tok) { console.error('::error::Falta SUPABASE_ACCESS_TOKEN.'); process.exit(1); }
 if (MODO === 'criar' && !/^\$2[aby]\$\d{2}\$.{53}$/.test(HASH)) { console.error('::error::SENHA_HASH precisa ser um hash bcrypt.'); process.exit(1); }
-const cfg = await readFile(new URL('../src/config.js', import.meta.url), 'utf8');
+// ALVO=prd: caso de demonstração em produção (Marina, 02/12/2026, para mostrar ao Bruno; sai com "Limpar testes da produção").
+const PRD = process.env.ALVO === 'prd';
+const cfg = await readFile(new URL(PRD ? '../src/config.prd.js' : '../src/config.js', import.meta.url), 'utf8');
 const ref = cfg.match(/https:\/\/([a-z0-9]+)\.supabase\.co/)?.[1], URL_SB = `https://${ref}.supabase.co`;
 const limpo = (s) => String(s ?? '').replace(/[^\s@"']+@[^\s@"']+/g, '[e-mail]').replace(/eyJ[\w.-]{20,}|sb_(secret|publishable)_[\w-]+|\$2[aby]\$[^\s"']+/g, '[chave]').slice(0, 300);
 async function sql(q) {
@@ -223,7 +225,7 @@ insert into disponibilidade_semanal (user_id, cidade, dias, atualizado_por) valu
       [{ canal: 'Instagram', show: 'Descubra', texto: 'Reel de bastidores da casa preparando a noite.', links: [] }],
       [{ canal: 'Stories', show: 'Descubra', texto: 'Contagem regressiva com o link de ingresso.', links: [] }],
     ];
-    const casos = [['TESTE · Bar do Farol', 'em dia'], ['TESTE · Quintal Azul', 'atrasada'], ['TESTE · Galpão Maré', 'começando'], ['Casa Aurora (teste)', 'concluída']];
+    const casos = PRD ? [['Casa Aurora (teste)', 'em dia']] : [['TESTE · Bar do Farol', 'em dia'], ['TESTE · Quintal Azul', 'atrasada'], ['TESTE · Galpão Maré', 'começando'], ['Casa Aurora (teste)', 'concluída']];
     await sql(`delete from campanhas where slug like 'teste-%'`);
     for (const [i, [casa, sit]] of casos.entries()) {
       // A casa vê a campanha quando o nome normalizado (chave_casa, schema v32) bate com o vínculo da conta dela.

@@ -1,0 +1,37 @@
+name: Caso completo em produção (demonstração)
+
+# Marina, 02/12/2026: casa e artista de demonstração em produção, com campanha, para mostrar ao Bruno.
+# Roda quando .github/caso-prd.hash muda na main. O arquivo guarda só o hash bcrypt de uma senha aleatória (a senha
+# nunca passa pelo repositório nem pelo log). Para tirar o caso de produção: "Limpar testes da produção" (apagar).
+# O resultado (só OK/FALHA por passo) fica na branch "caso-prd-resultado".
+on:
+  push:
+    branches: [main]
+    paths: ['.github/caso-prd.hash']
+
+permissions:
+  contents: write
+
+jobs:
+  caso:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Criar caso e campanha em produção
+        run: |
+          export SENHA_HASH="$(tr -d '[:space:]' < .github/caso-prd.hash)"
+          { MODO=criar node scripts/caso-completo.mjs; MODO=campanhas node scripts/caso-completo.mjs; } > /tmp/resultado.txt 2>&1 || true
+          cat /tmp/resultado.txt
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          ALVO: prd
+      - name: Guardar resultado
+        if: always()
+        run: |
+          mkdir -p /tmp/r && cp /tmp/resultado.txt /tmp/r/ 2>/dev/null; echo "commit $GITHUB_SHA" >> /tmp/r/resultado.txt; cd /tmp/r
+          git init -q -b caso-prd-resultado && git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Resultado do caso em produção"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" caso-prd-resultado
