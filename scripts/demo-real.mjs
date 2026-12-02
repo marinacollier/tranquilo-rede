@@ -13,7 +13,7 @@ async function sql(q) { const r = await fetch(`https://api.supabase.com/v1/proje
 const lit = (s) => (s == null ? 'null' : `'${String(s).replace(/'/g, "''")}'`), js = (o) => `${lit(JSON.stringify(o))}::jsonb`;
 const ok = (m) => console.log('OK    ' + m);
 const ks = await (await fetch(`https://api.supabase.com/v1/projects/${ref}/api-keys?reveal=true`, { headers: { Authorization: `Bearer ${tok}` } })).json();
-const sv = (ks.find((k) => k.name === 'service_role') || ks.find((k) => k.type === 'secret')).api_key; console.log(`::add-mask::${sv}`);
+const sv = (ks.find((k) => k.type === 'secret') || ks.find((k) => k.name === 'service_role')).api_key; console.log(`::add-mask::${sv}`);
 const H = { apikey: sv, 'Content-Type': 'application/json', ...(sv.startsWith('eyJ') ? { Authorization: `Bearer ${sv}` } : {}) };
 const CASA = 'Café Maritaka', ART = 'Analu Sampaio', DIA = '2026-12-04';
 // recria do zero

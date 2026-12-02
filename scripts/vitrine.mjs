@@ -119,7 +119,7 @@ try {
     // Dados de teste equilibrados (Marina, 18/11/2026): 2 casos em cada status, para Isa, Gui e Bruno. Nada vai ao Notion.
     const { equilibrio } = await import('./equilibrio.mjs');
     const chaves = await (await fetch(`https://api.supabase.com/v1/projects/${ref}/api-keys?reveal=true`, { headers: { Authorization: `Bearer ${tok}` } })).json();
-    const serv = (chaves.find?.((k) => k.name === 'service_role') || chaves.find?.((k) => k.type === 'secret'))?.api_key;
+    const serv = (chaves.find?.((k) => k.type === 'secret') || chaves.find?.((k) => k.name === 'service_role'))?.api_key;
     if (!serv) throw new Error('chave de serviço não encontrada');
     console.log(`::add-mask::${serv}`);
     const H = { apikey: serv, ...(serv.startsWith('eyJ') ? { Authorization: `Bearer ${serv}` } : {}) };
@@ -145,7 +145,7 @@ try {
   if (MODO === 'criar' || MODO === 'apagar') await apagar();
   if (MODO === 'criar') {
     const chaves = await (await fetch(`https://api.supabase.com/v1/projects/${ref}/api-keys?reveal=true`, { headers: { Authorization: `Bearer ${tok}` } })).json();
-    const serv = (chaves.find?.((k) => k.name === 'service_role') || chaves.find?.((k) => k.type === 'secret'))?.api_key;
+    const serv = (chaves.find?.((k) => k.type === 'secret') || chaves.find?.((k) => k.name === 'service_role'))?.api_key;
     if (!serv) throw new Error('chave de serviço não encontrada');
     console.log(`::add-mask::${serv}`);
     const H = { apikey: serv, ...(serv.startsWith('eyJ') ? { Authorization: `Bearer ${serv}` } : {}) };

@@ -8,7 +8,7 @@ import { chromium } from 'playwright';
 const tok = process.env.SUPABASE_ACCESS_TOKEN, ref = 'cgujgstuviuolzcpkakl', SB = `https://${ref}.supabase.co`, SITE = process.env.SITE_DOMINIO ? `https://${process.env.SITE_DOMINIO}/` : 'https://tranquilomusica.github.io/tranquilo-rede/';
 const sql = async (query) => { const r = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ query }) }); if (!r.ok) throw new Error(`SQL ${r.status}: ${(await r.text()).slice(0, 200)}`); return r.json(); };
 const chaves = await (await fetch(`https://api.supabase.com/v1/projects/${ref}/api-keys?reveal=true`, { headers: { Authorization: `Bearer ${tok}` } })).json();
-const serv = (chaves.find?.((k) => k.name === 'service_role') || chaves.find?.((k) => k.type === 'secret'))?.api_key; console.log(`::add-mask::${serv}`);
+const serv = (chaves.find?.((k) => k.type === 'secret') || chaves.find?.((k) => k.name === 'service_role'))?.api_key; console.log(`::add-mask::${serv}`);
 const H = { apikey: serv, Authorization: `Bearer ${serv}`, 'Content-Type': 'application/json' };
 const email = `verificacao-${Date.now()}@tranquilo.invalid`, senha = randomBytes(18).toString('base64url'); console.log(`::add-mask::${senha}`);
 const res = []; const ok = (c, m) => { res.push((c ? 'OK    ' : 'FALHA ') + m); if (!c) process.exitCode = 1; };

@@ -5,7 +5,7 @@ const ref = (await readFile(new URL(process.env.ALVO === 'prd' ? '../src/config.
 async function sql(q) { const r = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ query: q }) }); const t = await r.text(); if (!r.ok) throw new Error(t.slice(0, 200)); return JSON.parse(t); }
 const lit = (s) => `'${String(s).replace(/'/g, "''")}'`;
 const ks = await (await fetch(`https://api.supabase.com/v1/projects/${ref}/api-keys?reveal=true`, { headers: { Authorization: `Bearer ${tok}` } })).json();
-const sv = (ks.find((k) => k.name === 'service_role') || ks.find((k) => k.type === 'secret')).api_key; console.log(`::add-mask::${sv}`);
+const sv = (ks.find((k) => k.type === 'secret') || ks.find((k) => k.name === 'service_role')).api_key; console.log(`::add-mask::${sv}`);
 const H = { apikey: sv, 'Content-Type': 'application/json', ...(sv.startsWith('eyJ') ? { Authorization: `Bearer ${sv}` } : {}) };
 const B = (() => { const e = Buffer.from(process.env.EMAIL_BASE_B64 || '', 'base64').toString('utf8').trim().toLowerCase(); return e.includes('@') ? e.split('@') : null; })();
 if (B) console.log(`::add-mask::${B[0]}`);

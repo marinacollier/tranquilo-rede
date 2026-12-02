@@ -20,7 +20,7 @@ const contas = await sql(TESTE, `select u.email, u.encrypted_password, p.nome, p
   from auth.users u join perfis p on p.id = u.id
   where ${NAO_TESTE} and (p.tipo in ('equipe', 'adm') ${ADM ? `or encode(extensions.digest(lower(u.email), 'sha256'), 'hex') = ${lit(ADM)}` : ''})`);
 const chaves = await (await fetch(`https://api.supabase.com/v1/projects/${PRD}/api-keys?reveal=true`, { headers: { Authorization: `Bearer ${tok}` } })).json();
-const serv = (chaves.find?.((k) => k.name === 'service_role') || chaves.find?.((k) => k.type === 'secret'))?.api_key;
+const serv = (chaves.find?.((k) => k.type === 'secret') || chaves.find?.((k) => k.name === 'service_role'))?.api_key;
 if (!serv) { console.error('::error::chave de serviço da produção não encontrada'); process.exit(1); }
 console.log(`::add-mask::${serv}`);
 const H = { apikey: serv, 'Content-Type': 'application/json', ...(serv.startsWith('eyJ') ? { Authorization: `Bearer ${serv}` } : {}) };
@@ -45,7 +45,7 @@ if (NOVO) console.log(`::add-mask::${NOVO}`);
 if (NOVO && /^\$2[aby]\$\d{2}\$.{53}$/.test(HASH)) {
   for (const ref of [TESTE, PRD]) {
     const ks = await (await fetch(`https://api.supabase.com/v1/projects/${ref}/api-keys?reveal=true`, { headers: { Authorization: `Bearer ${tok}` } })).json();
-    const sv = (ks.find?.((k) => k.name === 'service_role') || ks.find?.((k) => k.type === 'secret'))?.api_key; console.log(`::add-mask::${sv}`);
+    const sv = (ks.find?.((k) => k.type === 'secret') || ks.find?.((k) => k.name === 'service_role'))?.api_key; console.log(`::add-mask::${sv}`);
     let id = (await sql(ref, `select id from auth.users where lower(email) = ${lit(NOVO)}`))[0]?.id;
     if (!id) { const r = await fetch(`https://${ref}.supabase.co/auth/v1/admin/users`, { method: 'POST', headers: { apikey: sv, 'Content-Type': 'application/json', ...(sv.startsWith('eyJ') ? { Authorization: `Bearer ${sv}` } : {}) }, body: JSON.stringify({ email: NOVO, email_confirm: true, user_metadata: { nome: 'Administração Tranquilo', tipo: 'artista' } }) }); const j = await r.json(); if (!r.ok) throw new Error(`criar adm: HTTP ${r.status}`); id = j.id; }
     await sql(ref, `update auth.users set encrypted_password = ${lit(HASH)}, email_confirmed_at = coalesce(email_confirmed_at, now()) where id = ${lit(id)};

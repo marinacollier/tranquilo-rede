@@ -103,7 +103,7 @@ try {
   if (MODO === 'criar' || MODO === 'apagar') await apagar();
   if (MODO === 'criar') {
     const chaves = await (await fetch(`https://api.supabase.com/v1/projects/${ref}/api-keys?reveal=true`, { headers: { Authorization: `Bearer ${tok}` } })).json();
-    const serv = (chaves.find?.((k) => k.name === 'service_role') || chaves.find?.((k) => k.type === 'secret'))?.api_key;
+    const serv = (chaves.find?.((k) => k.type === 'secret') || chaves.find?.((k) => k.name === 'service_role'))?.api_key;
     if (!serv) throw new Error('chave de serviço não encontrada');
     console.log(`::add-mask::${serv}`);
     const H = { apikey: serv, 'Content-Type': 'application/json', ...(serv.startsWith('eyJ') ? { Authorization: `Bearer ${serv}` } : {}) };
@@ -290,7 +290,7 @@ insert into disponibilidade_semanal (user_id, dias, atualizado_por) select ${lit
   // a curadoria (Isa), metade aprovada com disponibilidade. Recriar apaga a leva anterior (e-mails teste.*@teste-e2e.invalid).
   if (MODO === 'variedade') {
     const chaves = await (await fetch(`https://api.supabase.com/v1/projects/${ref}/api-keys?reveal=true`, { headers: { Authorization: `Bearer ${tok}` } })).json();
-    const serv = (chaves.find?.((k) => k.name === 'service_role') || chaves.find?.((k) => k.type === 'secret'))?.api_key;
+    const serv = (chaves.find?.((k) => k.type === 'secret') || chaves.find?.((k) => k.name === 'service_role'))?.api_key;
     console.log(`::add-mask::${serv}`);
     const H = { apikey: serv, 'Content-Type': 'application/json', ...(serv.startsWith('eyJ') ? { Authorization: `Bearer ${serv}` } : {}) };
     const dv = (d, w) => { const s = d.reduce((a, x, i) => a + x * w[i], 0) % 11; return s < 2 ? 0 : 11 - s; };
@@ -345,7 +345,7 @@ insert into disponibilidade_artista (user_id, dia, situacao) values ${proximos(a
   // Curadoria para a Isa testar (pedido da Marina, 17/11/2026): 3 inscrições fake esperando a curadoria.
   if (MODO === 'curadoria') {
     const chaves = await (await fetch(`https://api.supabase.com/v1/projects/${ref}/api-keys?reveal=true`, { headers: { Authorization: `Bearer ${tok}` } })).json();
-    const serv = (chaves.find?.((k) => k.name === 'service_role') || chaves.find?.((k) => k.type === 'secret'))?.api_key;
+    const serv = (chaves.find?.((k) => k.type === 'secret') || chaves.find?.((k) => k.name === 'service_role'))?.api_key;
     console.log(`::add-mask::${serv}`);
     const H = { apikey: serv, 'Content-Type': 'application/json', ...(serv.startsWith('eyJ') ? { Authorization: `Bearer ${serv}` } : {}) };
     const BASE = { estado: 'SP', formato_interesse: 'descubra', tecnico_proprio: 'nao', aceite: 'true', rider_tipo: 'circulavel', aceita_bonus: 'true' };

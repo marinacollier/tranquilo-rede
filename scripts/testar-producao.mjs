@@ -91,7 +91,7 @@ try {
 
 // Chave de serviço só na memória (mascarada no log por precaução).
 const chaves = await (await fetch(`https://api.supabase.com/v1/projects/${ref}/api-keys?reveal=true`, { headers: { Authorization: `Bearer ${tok}` } })).json();
-const serv = (chaves.find?.((k) => k.name === 'service_role') || chaves.find?.((k) => k.type === 'secret'))?.api_key;
+const serv = (chaves.find?.((k) => k.type === 'secret') || chaves.find?.((k) => k.name === 'service_role'))?.api_key;
 if (!serv) { console.log('FALHA chave de serviço não encontrada'); process.exit(1); }
 console.log(`::add-mask::${serv}`);
 const H = { apikey: serv, 'Content-Type': 'application/json', ...(serv.startsWith('eyJ') ? { Authorization: `Bearer ${serv}` } : {}) };

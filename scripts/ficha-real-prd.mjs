@@ -10,7 +10,7 @@ const limpo = (s) => String(s ?? '').replace(/[^\s@"']+@[^\s@"']+/g, '[e-mail]')
 async function sql(ref, q) { const r = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ query: q }) }); const t = await r.text(); if (!r.ok) throw new Error(limpo(t)); return JSON.parse(t); }
 const lit = (s) => (s == null ? 'null' : `'${String(s).replace(/'/g, "''")}'`), js = (o) => `${lit(JSON.stringify(o))}::jsonb`;
 const ks = await (await fetch(`https://api.supabase.com/v1/projects/${PRD}/api-keys?reveal=true`, { headers: { Authorization: `Bearer ${tok}` } })).json();
-const sv = (ks.find((k) => k.name === 'service_role') || ks.find((k) => k.type === 'secret')).api_key; console.log(`::add-mask::${sv}`);
+const sv = (ks.find((k) => k.type === 'secret') || ks.find((k) => k.name === 'service_role')).api_key; console.log(`::add-mask::${sv}`);
 const H = { apikey: sv, 'Content-Type': 'application/json', ...(sv.startsWith('eyJ') ? { Authorization: `Bearer ${sv}` } : {}) };
 const adm = (await sql(PRD, `select id from perfis where tipo = 'adm' limit 1`))[0].id;
 for (const [trecho, email] of pares) {
