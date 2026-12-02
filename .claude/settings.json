@@ -26,6 +26,9 @@
       "mcp__Notion__notion-search",
       "mcp__Notion__notion-fetch",
       "mcp__Notion__notion-query-data-sources"
+    ],
+    "deny": [
+      "mcp__Supabase"
     ]
   }
 }
