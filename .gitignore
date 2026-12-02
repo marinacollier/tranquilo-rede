@@ -3,7 +3,8 @@ node_modules/
 data/delta.psv
 *.tsv
 .privado/
-.claude/
+.claude/*
+!.claude/settings.json
 
 # Cópia de segurança: chaves e cópias abertas nunca vão para o repositório
 *.pem
