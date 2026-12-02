@@ -31,7 +31,7 @@ jobs:
         id: seg
         env:
           SITE_SECRET: ${{ secrets.SITE_SECRET }}
-          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN || secrets.NOTION_TOKEN_CANDIDATAS }}
         run: |
           echo "tem_segredo=$([ -n "$SITE_SECRET" ] && echo 1 || echo 0)" >> "$GITHUB_OUTPUT"
           echo "tem_notion=$([ -n "$NOTION_TOKEN" ] && echo 1 || echo 0)" >> "$GITHUB_OUTPUT"
@@ -39,7 +39,7 @@ jobs:
         if: steps.seg.outputs.tem_segredo == '1' && (github.event_name != 'schedule' || steps.seg.outputs.tem_notion == '1')
         env:
           SITE_SECRET: ${{ secrets.SITE_SECRET }}
-          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN || secrets.NOTION_TOKEN_CANDIDATAS }}
           SITE_DOMINIO: ${{ vars.SITE_DOMINIO }}
         run: |
           git remote set-url origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
