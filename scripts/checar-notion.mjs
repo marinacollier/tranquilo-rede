@@ -1,7 +1,7 @@
 // Confere se a integração do Notion enxerga as bases que o portal lê toda madrugada. Só imprime contagens (log público).
 const tok = process.env.NOTION_TOKEN;
 if (!tok) { console.log('FALHA sem token do Notion'); process.exit(0); }
-const BASES = { Eventos: '84c63e67-7b36-407c-9310-681ebc120393', 'Casas de Shows': '31e83bbf-4e84-8013-b34e-000b5103d685', 'Base de conhecimento': '32d83bbf-4e84-8062-bf81-000b12eb93fb' };
+const BASES = { Eventos: '84c63e67-7b36-407c-9310-681ebc120393', 'Casas de Shows': '31e83bbf-4e84-8013-b34e-000b5103d685', 'Base de conhecimento': '32d83bbf-4e84-8062-bf81-000b12eb93fb', 'Artistas e bandas': 'ba4e8a02-f73a-4f8d-b055-49e2e495dbd1' };
 for (const [nome, id] of Object.entries(BASES)) {
   const r = await fetch(`https://api.notion.com/v1/data_sources/${id}/query`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Notion-Version': '2025-09-03', 'Content-Type': 'application/json' }, body: JSON.stringify({ page_size: 5 }) });
   const j = await r.json().catch(() => ({}));
