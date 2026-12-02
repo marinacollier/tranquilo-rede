@@ -3459,16 +3459,30 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
     const L = linhasCampanhaArtistas(E), n = (s) => L.filter((l) => l.sit === s).length;
     if (!L.length) return `${cab}${vazio("Nenhum artista em data dos próximos " + CAMP_ART_DIAS + " dias", "Quando uma data tiver line-up, a campanha de cada artista aparece aqui.", "", "campanhas")}`;
     const datas = new Set(L.map((l) => l.e.id)).size;
+    const so = S.campArtFiltro === "atrasadas", V = so ? L.filter((l) => l.sit === "atrasada") : L;
+    const filtro = `<div class="barra-acoes" role="group" aria-label="Filtrar campanhas dos artistas" style="margin:8px 0"><button class="btn sm${so ? "" : " pri"}" data-camp-art-filtro="todas" aria-pressed="${!so}">Todas (${L.length})</button><button class="btn sm${so ? " pri" : ""}" data-camp-art-filtro="atrasadas" aria-pressed="${so}">Só atrasadas (${n("atrasada")})</button></div>`;
     return `${cab}<div class="stats">${kpi(datas, datas === 1 ? "data" : "datas")}${kpi(L.length, "artistas no line-up")}${kpi(n("atrasada"), "com campanha atrasada")}${kpi(n("nao_comecou"), "não começaram")}${kpi(n("sem_conta"), "sem conta no portal")}</div>
-      ${tabela("campArt", [
+      ${filtro}${tabela("campArt", [
         { t: "Data", v: (l) => l.e.d + String(l.ordem).padStart(2, "0"), h: (l) => `<b>${dm(l.e.d)}</b><div class="muted" style="font-size:12px">${esc(l.e.m || "")}${l.casa ? " · " + esc(l.casa) : ""}${l.e.c ? " · " + esc(l.e.c) : ""}</div>` },
         { t: "Artista", v: (l) => l.nome, h: (l) => `<b>${esc(l.nome)}</b> <span class="muted" style="font-size:12px">${l.ordem}º</span>` },
         { t: "Campanha", n: 1, v: (l) => l.user_id ? l.feitos / (l.total || 1) : -1, h: (l) => l.user_id ? `${l.feitos}/${l.total} feitos` : `<span class="muted">–/${l.total}</span>` },
         { t: "Atrasados", n: 1, v: (l) => l.atrasados.length, h: (l) => l.atrasados.length ? `<span class="badge b-crit">${l.atrasados.length}</span><div class="muted" style="font-size:12px">${l.atrasados.map((p) => `${MD().rotuloD(p.dias)}: ${esc(tituloCampArt(p.titulo))}`).join("<br>")}</div>` : "0" },
         { t: "Próximo", v: (l) => l.proximo?.prazo || "9999", h: (l) => l.proximo ? `<span style="font-size:13px">${MD().rotuloD(l.proximo.dias)} · ${dm(l.proximo.prazo)}: ${esc(tituloCampArt(l.proximo.titulo))}</span>` : l.user_id ? "–" : `<span class="muted" style="font-size:12px">convide o artista para o portal</span>` },
         { t: "Situação", v: (l) => SIT_CAMP_ART[l.sit][2], h: (l) => `<span class="badge ${SIT_CAMP_ART[l.sit][0]}" data-camp-art-sit="${l.sit}">${SIT_CAMP_ART[l.sit][1]}</span>` },
-        { t: "", v: () => 0, h: (l) => l.ficha ? `<button class="btn sm" data-abrir="insc:${esc(l.ficha.id)}">Abrir a ficha</button>` : `<span class="muted" style="font-size:12px">sem ficha</span>` },
-      ], L, { i: 0, dir: 1 }, "")}`;
+        { t: "", v: () => 0, h: (l) => `<div class="barra-acoes" style="margin:0">${botaoCobrarArtista(l)}${l.ficha ? `<button class="btn sm" data-abrir="insc:${esc(l.ficha.id)}">Abrir a ficha</button>` : `<span class="muted" style="font-size:12px">sem ficha</span>`}</div>` },
+      ], V, { i: 0, dir: 1 }, "")}${so && !V.length ? `<p class="muted" style="font-size:13px">Nenhuma campanha de artista atrasada. 🎉</p>` : ""}`;
+  }
+  // Mensagem pronta para cobrar o artista no WhatsApp (pedido da Marina, 02/12/2026): o que está atrasado ou o próximo passo.
+  function cobrancaCampanhaArtista(l) {
+    const pend = l.atrasados.length ? l.atrasados : l.proximo ? [l.proximo] : [];
+    const itens = pend.map((p) => `• ${tituloCampArt(p.titulo)} (${MD().rotuloD(p.dias)}, até ${dm(p.prazo)})`).join("\n");
+    const onde = [l.e.c, l.casa].filter(Boolean).join(", ");
+    return `Oi, ${l.nome}! Tudo bem? Aqui é do marketing do Tranquilo. 🎶\n\nPara a sua data de ${dm(l.e.d)}${onde ? ` em ${onde}` : ""} (${l.e.m || "Tranquilo"}), ${l.atrasados.length ? `a campanha está com ${l.atrasados.length === 1 ? "1 passo pendente" : `${l.atrasados.length} passos pendentes`}` : "a campanha ainda não começou"}:\n${itens}\n\nConsegue fazer hoje e marcar como feito no portal? Se precisar de material ou tiver dúvida, me chama aqui. É a divulgação de vocês que enche a casa! 🙌`;
+  }
+  function botaoCobrarArtista(l) {
+    if (!l.user_id || !["atrasada", "nao_comecou"].includes(l.sit)) return "";
+    const w = l.ficha?.dados?.whatsapp || (S.eq?.perfis || []).find((p) => p.id === l.user_id)?.whatsapp || "";
+    return `<a class="btn sm pri" data-camp-art-cobrar href="https://wa.me/${soDigitos(w)}?text=${encodeURIComponent(cobrancaCampanhaArtista(l))}" target="_blank" rel="noopener">Cobrar no WhatsApp${w ? "" : " (escolher contato)"}</a>`;
   }
   // Depois de carregar a campanha: pede ciência numa versão nova do material "campanha-<identificador>" (cria se não houver).
   async function pedirCienciaCampanha(d) {
@@ -5926,6 +5940,7 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
       return;
     }
     if (t.closest("[data-camp-limpar]")) { S.campPrevia = null; render(); return; }
+    if (t.closest("[data-camp-art-filtro]")) { S.campArtFiltro = t.closest("[data-camp-art-filtro]").dataset.campArtFiltro; render(); return; }
     if (t.closest("[data-camp-importar]") && S.campPrevia) {
       const err = $("#camperr"); diz(err, "");
       const casa = $("#cfCasa").value.trim(), slug = slugDe($("#cfSlug").value), titulo = $("#cfTit").value.trim() || "Campanha", fonte = $("#cfFonte").value.trim();

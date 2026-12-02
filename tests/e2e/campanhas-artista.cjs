@@ -20,7 +20,7 @@ const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok
     conta('mk', 'Bruno (demo)', 'equipe', { areas });
     conta('adm', 'Adm (demo)', 'adm');
     conta('casa', 'Casa Campanha', 'casa');
-    [['lia', 'Lia Moreno'], ['teo', 'Teo Atrasado']].forEach(([id, nome]) => { conta(id, nome, 'artista'); insc[id] = { id: 'i-' + id, user_id: id, status: 'aprovada', dados: { nome_artistico: nome, cidade_base: 'Recife', estado: 'PE' }, criado_em: agora }; });
+    [['lia', 'Lia Moreno'], ['teo', 'Teo Atrasado']].forEach(([id, nome]) => { conta(id, nome, 'artista'); insc[id] = { id: 'i-' + id, user_id: id, status: 'aprovada', dados: { nome_artistico: nome, cidade_base: 'Recife', estado: 'PE', ...(id === 'teo' ? { whatsapp: '(81) 99999-0000' } : {}) }, criado_em: agora }; });
     const data = (id, n, produto, artistas, status = 'confirmada') => ({ id, dia: D[n], casa_id: 'c1', casa_nome: 'Casa Campanha', produto, cidade: 'Recife/PE', abertura: '19:00', status, criado_em: agora,
       artistas: artistas.map(([nome, user_id], i) => ({ nome, user_id, ordem: i + 1 })) });
     const datasP = [
@@ -57,6 +57,17 @@ const B = process.env.BASE || 'http://localhost:8790/'; const res = []; const ok
     ok(liaB && liaB.sit === 'nao_comecou' && /0\/5 feitos/.test(liaB.txt) && /D-35/.test(liaB.txt), `Lia Moreno (Apresenta, 40 dias): campanha do Apresenta (5 passos), não começou, próximo D-35 (${liaB?.txt.replace(/\s+/g, ' ')})`);
     ok(/1\s*com campanha atrasada/.test(await p.innerText('#app')) && /1\s*sem conta no portal/.test(await p.innerText('#app')), 'resumo: 1 artista com campanha atrasada e 1 sem conta');
     ok(!(await p.$$('table[data-tbl="campArt"] input, table[data-tbl="campArt"] [data-marcar], table[data-tbl="campArt"] [data-camp-feito]')).length, 'só leitura: a seção não tem caixa de "Feito"');
+    const cobrar = await p.$$eval('table[data-tbl="campArt"] tbody tr', (trs) => trs.map((tr) => ({ txt: tr.innerText, href: tr.querySelector('[data-camp-art-cobrar]')?.getAttribute('href') || '' })));
+    const cTeo = cobrar.find((l) => /Teo Atrasado/.test(l.txt) && l.href);
+    const msg = cTeo ? decodeURIComponent(cTeo.href.split('text=')[1] || '') : '';
+    ok(cTeo && /^https:\/\/wa\.me\/5581999990000\?text=/.test(cTeo.href) && /Teo Atrasado/.test(msg) && /3 passos pendentes/.test(msg) && /D-20/.test(msg), 'Cobrar no WhatsApp: Teo (atrasado) tem o botão, com o número da ficha e a mensagem com os passos vencidos');
+    ok(!cobrar.some((l) => /Nara Sem Conta/.test(l.txt) && l.href), 'Cobrar no WhatsApp: artista sem conta não tem o botão');
+    ok(cobrar.some((l) => /Lia Moreno/.test(l.txt) && /não começou/i.test(l.txt) && /\(escolher contato\)/.test(l.txt)), 'Cobrar no WhatsApp: Lia (não começou, sem número) tem o botão com "(escolher contato)"');
+    await p.click('[data-camp-art-filtro="atrasadas"]'); await p.waitForTimeout(200);
+    const so = await linhas();
+    ok(so.length === 1 && so[0].sit === 'atrasada' && /Teo Atrasado/.test(so[0].txt), `filtro "Só atrasadas": só a campanha do Teo (${so.length} linha)`);
+    await p.click('[data-camp-art-filtro="todas"]'); await p.waitForTimeout(200);
+    ok((await linhas()).filter((l) => /Lia Moreno|Teo Atrasado|Nara Sem Conta/.test(l.txt)).length === 4, 'filtro "Todas" volta as 4 linhas');
     // 2. Link para a ficha do artista.
     await p.click('table[data-tbl="campArt"] [data-abrir="insc:i-lia"]'); await p.waitForTimeout(700);
     ok(await p.evaluate(() => document.querySelector('#dlg')?.open) && /Lia Moreno/.test(await p.textContent('#dlg')), '"Abrir a ficha" abre a ficha da Lia Moreno');
