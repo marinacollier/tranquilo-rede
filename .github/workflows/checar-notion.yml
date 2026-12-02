@@ -1,0 +1,30 @@
+name: Checar acesso ao Notion
+
+# Roda quando scripts/checar-notion.mjs muda e toda manhã (07:05 em Brasília). Só contagens; resultado na branch "checar-notion".
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/checar-notion.mjs', '.github/workflows/checar-notion.yml']
+  schedule:
+    - cron: '5 10 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  checar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          node scripts/checar-notion.mjs > /tmp/r.txt 2>&1 || true
+          grep -E '^(OK|FALHA)' /tmp/r.txt > /tmp/s.txt || true; cat /tmp/s.txt; echo "commit $GITHUB_SHA em $(date -u +%FT%TZ)" >> /tmp/s.txt
+          mkdir -p /tmp/g && mv /tmp/s.txt /tmp/g/resultado.txt && cd /tmp/g && git init -q -b checar-notion && git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm resultado
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" checar-notion
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN || secrets.NOTION_TOKEN_CANDIDATAS }}
