@@ -2,10 +2,14 @@ name: Sincronizar datas do portal com o Notion
 
 # Roda sozinho toda madrugada (03:40 em Brasília, depois da atualização das 03:00), em produção e em homolog, já
 # cancelando no portal o que está Cancelado no Notion (Marina, 02/12/2026: "tudo automático, sem depender de mim").
+# O resultado (só sucesso/falha e horário, sem nomes nem segredos) fica na branch rotina-sincronizar-notion.
 # À mão também dá para rodar só para ver (aplicar = não). Nunca escreve no Notion.
 on:
   schedule:
     - cron: '40 6 * * *'
+  push:
+    branches: [main]
+    paths: ['.github/workflows/sincronizar-notion.yml', 'scripts/sincronizar-notion.mjs']
   workflow_dispatch:
     inputs:
       alvo:
@@ -14,6 +18,9 @@ on:
       aplicar:
         description: sim para cancelar; não para só ver
         default: 'não'
+
+permissions:
+  contents: write
 
 jobs:
   sincronizar:
@@ -24,18 +31,28 @@ jobs:
         with:
           node-version: 22
       - name: Automático (produção e homolog, aplicando)
-        if: github.event_name == 'schedule'
+        if: github.event_name != 'workflow_dispatch'
         run: |
           git pull -q origin main || true
           ALVO=prd node scripts/sincronizar-notion.mjs
           ALVO=homolog node scripts/sincronizar-notion.mjs
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN || secrets.NOTION_TOKEN_CANDIDATAS }}
           APLICAR: '1'
       - name: À mão
         if: github.event_name == 'workflow_dispatch'
         run: node scripts/sincronizar-notion.mjs
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN || secrets.NOTION_TOKEN_CANDIDATAS }}
           ALVO: ${{ inputs.alvo }}
           APLICAR: ${{ inputs.aplicar == 'sim' && '1' || '0' }}
+      - name: Guardar resultado na branch rotina-sincronizar-notion
+        if: always()
+        run: |
+          mkdir -p /tmp/r && cd /tmp/r
+          printf 'resultado %s\nevento %s\nem %s\n' "${{ job.status }}" "$GITHUB_EVENT_NAME" "$(date -u +%FT%TZ)" > resultado.txt
+          git init -q -b rotina-sincronizar-notion && git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Resultado da sincronização portal × Notion"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" rotina-sincronizar-notion

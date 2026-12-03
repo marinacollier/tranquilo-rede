@@ -1,11 +1,18 @@
 name: Candidatas para o Notion
 
 # A cada 30 minutos: inscrições novas do "Seja uma casa parceira" viram páginas na base de candidatas do Notion,
+# O resultado (só sucesso/falha e horário, sem nomes) fica na branch rotina-candidatas.
 # com o parecer (da IA, se houver chave). Sem os segredos do Notion, não faz nada.
 on:
   schedule:
     - cron: '*/30 * * * *'
+  push:
+    branches: [main]
+    paths: ['.github/workflows/sincronizar-candidatas.yml']
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 concurrency:
   group: candidatas
@@ -25,3 +32,11 @@ jobs:
           NOTION_TOKEN_CANDIDATAS: ${{ secrets.NOTION_TOKEN_CANDIDATAS }}
           NOTION_CANDIDATAS_DB: ${{ vars.NOTION_CANDIDATAS_DB }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      - name: Guardar resultado na branch rotina-candidatas
+        if: always()
+        run: |
+          mkdir -p /tmp/r && cd /tmp/r
+          printf 'resultado %s\nevento %s\nem %s\n' "${{ job.status }}" "$GITHUB_EVENT_NAME" "$(date -u +%FT%TZ)" > resultado.txt
+          git init -q -b rotina-candidatas && git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Resultado das candidatas para o Notion"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" rotina-candidatas

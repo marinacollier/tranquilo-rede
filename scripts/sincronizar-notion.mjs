@@ -1,5 +1,5 @@
 // Sincroniza as datas criadas no portal com o Notion (pedido da Marina, 24/11/2026: "se no Notion tá cancelado, cancela").
-// Lê data/eventos.psv e data/lineup.psv (retrato do Notion) e a tabela datas_portal do ambiente (ALVO=prd|homolog).
+// Lê os eventos da API do Notion (NOTION_TOKEN) ou de data/eventos.psv, o line-up de data/lineup.psv (retrato do Notion) e a tabela datas_portal do ambiente (ALVO=prd|homolog).
 // Sem APLICAR=1 só mostra as diferenças. Com APLICAR=1 cancela no portal as datas cujo evento no Notion está Cancelado.
 // O log é público: só datas, casas, cidades e artistas (dados que já estão no site), nunca contato.
 import { readFile } from 'node:fs/promises';
@@ -13,7 +13,14 @@ const ler = async (a) => (await readFile(new URL(`../data/${a}`, import.meta.url
 const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
 const lineup = {}; for (const [ev, nome] of await ler('lineup.psv')) (lineup[ev] ||= []).push(nome);
 // Título do Notion: "AAAA-MM-DD: Cidade — Artistas" ou "Tranquilo Apresenta — Cidade — Artista"
-const evs = (await ler('eventos.psv')).map(([id, nome, status, data]) => ({ id, nome, status, data, cidade: (nome.split(' — ')[0].replace(/^\d{4}-\d{2}-\d{2}: ?/, '').replace(/^Tranquilo (Apresenta|Descubra)/i, '').trim()) || (nome.split(' — ')[1] || ''), artistas: lineup[id] || [] }))
+// Com NOTION_TOKEN lê os eventos ao vivo da API (a integração enxerga Eventos); sem ele ou se a API falhar, o retrato de data/.
+let brutos;
+if (process.env.NOTION_TOKEN) {
+  try { const { eventosDaApi } = await import('./dados.mjs'); brutos = (await eventosDaApi(process.env.NOTION_TOKEN)).map((e) => [e.id, e.nome, e.status, e.data]); console.log('# Fonte: API do Notion'); }
+  catch (e) { console.log(`# API do Notion respondeu ${e.status || 'com erro'}; usando o retrato de data/`); }
+}
+brutos ||= await ler('eventos.psv');
+const evs = brutos.map(([id, nome, status, data]) => ({ id, nome, status, data, cidade: (nome.split(' — ')[0].replace(/^\d{4}-\d{2}-\d{2}: ?/, '').replace(/^Tranquilo (Apresenta|Descubra)/i, '').trim()) || (nome.split(' — ')[1] || ''), artistas: lineup[id] || [] }))
   .filter((e) => /^\d{4}-\d{2}-\d{2}$/.test(e.data) && e.data >= hoje && !/teste/i.test(e.nome));
 const dps = await sql(`select id, dia::text, casa_nome, cidade, produto, status, artistas from datas_portal where dia >= '${hoje}' order by dia`);
 console.log(`# ${ALVO.toUpperCase()}: ${dps.length} datas criadas no portal a partir de hoje; ${evs.length} eventos futuros no Notion`);
