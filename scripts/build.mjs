@@ -36,7 +36,10 @@ const token = process.env.NOTION_TOKEN;
 if (token) {
   fonte = 'API do Notion';
   brutos = await eventosDaApi(token);
-  base = await baseDaApi(token);
+  // A integração pode enxergar Eventos sem enxergar a Base de conhecimento (404): aí usa o retrato de data/ em vez de
+  // derrubar a publicação inteira (03/12/2026: a atualização da madrugada parou por isso).
+  try { base = await baseDaApi(token); }
+  catch (e) { base = await baseDoRetrato(); console.error(`Base de conhecimento: a API respondeu ${e.status || 'com erro'}; usando o retrato de data/.`); }
   const relacionados = [...new Set(brutos.flatMap((e) => [e.casa, e.praca, e.tipo]).filter(Boolean))];
   titulos = await titulosDaApi(token, relacionados);
   try { metodo = await textoDaPaginaApi(token, METODO_ID); } catch { metodo = null; }
