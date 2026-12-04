@@ -8,6 +8,7 @@
   const OPERACIONAL = new Set(["Data confirmada", "Pré-produção", "Vendas abertas", "Em andamento"]);
   const ETAPAS = [
     ["realizado", "Realizado", "b-good"],
+    ["sem_baixa", "Passou, falta dar baixa no Notion", "b-warn"],
     ["confirmado", "Confirmado (artista e casa)", "b-good"],
     ["so_artista", "Artista confirmou, casa pendente", "b-warn"],
     ["so_casa", "Casa fechada, artista pendente", "b-warn"],
@@ -29,6 +30,7 @@
   const mesMais = (m, n) => { const [y, mm] = m.split("-").map(Number), d = new Date(Date.UTC(y, mm - 1 + n, 1)); return d.toISOString().slice(0, 7); };
   const nomeMes = (m) => `${MESES[+m.slice(5, 7) - 1]} de ${m.slice(0, 4)}`;
   const maiuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  const quando = (iso) => { try { return new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); } catch { return iso || "?"; } };
   const ddmm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
   // Etapa de uma data. Campos: d (dia), s (Status), sa (Situação artística), lc (Liberação da casa), pc (Posição da casa).
@@ -37,7 +39,10 @@
     if (s === "Duplicado") return null;
     if (s === "Cancelado") return "cancelado";
     if (s === "Adiado") return "remarcado";
-    if (s === "Realizado" || (e.d < hoje && OPERACIONAL.has(s))) return "realizado";
+    if (s === "Realizado") return "realizado";
+    // Data e local confirmados e a data já passou, mas o Notion não diz se aconteceu: conta para a meta (definição combinada:
+    // data e local confirmados), mas aparece à parte até alguém mudar o status para Realizado (04/12/2026).
+    if (e.d < hoje && OPERACIONAL.has(s)) return "sem_baixa";
     if (e.sa === "Não segue") return "nao_segue";
     if (s === "Suspenso" || e.pc === "⛔ Parada") return "travado";
     if (OPERACIONAL.has(s)) return "confirmado";
@@ -58,7 +63,7 @@
     for (let i = meses; i >= 1; i--) {
       const m = mesMais(atual, -i), doMes = datas.filter((e) => e.d.startsWith(m)).map((e) => etapa(e, hoje)).filter(Boolean);
       const n = (k) => doMes.filter((x) => x === k).length;
-      const realizado = n("realizado"), cancelado = n("cancelado"), remarcado = n("remarcado"), base = realizado + cancelado + remarcado;
+      const realizado = n("realizado") + n("sem_baixa"), cancelado = n("cancelado"), remarcado = n("remarcado"), base = realizado + cancelado + remarcado;
       linhas.push({ mes: m, realizado, cancelado, remarcado, taxa: base ? realizado / base : null });
     }
     return linhas;
@@ -71,11 +76,11 @@
     const corte = somaDias(hoje, PRAZO_APRESENTA);
     const emJogo = linhas.filter((e) => EM_JOGO.includes(e.etapa)).map((e) => ({ ...e, foraPrazo: !!e.ap && e.d < corte }));
     const dentro = emJogo.filter((e) => !e.foraPrazo).length, fora = emJogo.length - dentro;
-    const garantidos = n.realizado + n.confirmado;
+    const garantidos = n.realizado + n.sem_baixa + n.confirmado;
     const projecao = garantidos + Math.round(dentro * taxa);
     const falta = meta == null ? null : Math.max(0, meta - garantidos);
     const precisaNegociar = falta == null ? null : Math.ceil(falta / (taxa || 1));
-    const casas = new Set(linhas.filter((e) => ["realizado", "confirmado", ...EM_JOGO].includes(e.etapa)).map((e) => e.h || e.k).filter(Boolean)).size;
+    const casas = new Set(linhas.filter((e) => ["realizado", "sem_baixa", "confirmado", ...EM_JOGO].includes(e.etapa)).map((e) => e.h || e.k).filter(Boolean)).size;
     const prazo = prazoOferta(mes), diasPrazo = diasEntre(hoje, prazo);
     let sinal = "sem_meta";
     if (meta != null) sinal = garantidos >= meta ? "verde" : projecao >= meta ? "amarelo" : "vermelho";
@@ -125,9 +130,12 @@
     const rs = lista.map((m) => resumo(datas, m, hoje, { meta: metas[m] ?? null, taxa }));
     const hist = historico(datas, hoje), comTaxa = hist.filter((h) => h.taxa != null);
     const media = comTaxa.length ? comTaxa.slice(-3).reduce((s, h) => s + h.taxa, 0) / Math.min(3, comTaxa.length) : null;
+    const semBaixa = datas.filter((e) => etapa(e, hoje) === "sem_baixa");
     const tri = rs.filter((r) => r.meta != null), soma = (k) => tri.reduce((s, r) => s + r[k], 0);
     return `<div class="tag">Metas</div><h1>Funil de eventos</h1>
     <p class="sub">Quantas datas de cada mês já estão garantidas, quantas ainda estão em jogo e o que a negociação precisa render para bater a meta. Mede etapas, não pessoas. Atualiza com o Notion a cada publicação.</p>
+    <p class="muted" style="font-size:13px;margin-top:-6px">Dados do Notion de <b>${esc(quando(P.geradoEm))}</b> · ${esc(P.fonte || "")}. A agenda pública é conferida com o Notion a cada atualização (9h, 12h, 15h, 18h, 3h e 6h).</p>
+    ${semBaixa.length ? `<div class="alert warn"><b>${semBaixa.length} ${semBaixa.length === 1 ? "data passou" : "datas passaram"} sem baixa no Notion</b>Contam como garantidas (data e local estavam confirmados), mas o status ainda não diz se aconteceu: ${semBaixa.map((e) => `<a href="#" data-ev="${esc(e.id)}">${ddmm(e.d)} · ${esc(e.c || "")}${e.a?.length ? " · " + esc(e.a[0]) : ""}</a>`).join(", ")}. Mude para Realizado ou Cancelado no Notion.</div>` : ""}
     ${temNegociacao ? "" : `<div class="alert warn"><b>Sem os campos de negociação</b>Esta versão foi gerada a partir do retrato do Notion, que não traz situação artística, liberação e posição da casa. Tudo o que não está confirmado aparece como "em negociação" até a próxima atualização pela API.</div>`}
     <div class="filters">
       <label class="fcampo"><b>Conversão esperada da negociação</b><select id="funilTaxa">${[0.3, 0.4, 0.5, 0.6, 0.7].map((t) => `<option value="${t}"${Math.abs(t - taxa) < 0.001 ? " selected" : ""}>${pct(t)}</option>`).join("")}</select></label>
@@ -139,7 +147,7 @@
     <div class="list">${rs.map(listaEmJogo).join("") || '<p class="muted">Nenhuma data em jogo.</p>'}</div>
     <h2>Histórico de realização</h2><p class="sub">Das datas que chegaram ao calendário, quantas aconteceram. Serve de teto para a conversão: a negociação converte menos que isso. Média dos últimos 3 meses: <b>${pct(media)}</b>.</p>
     <div class="tbl"><table><thead><tr><th>Mês</th><th>Realizados</th><th>Cancelados</th><th>Remarcados</th><th>Aconteceu</th></tr></thead><tbody>${hist.map((h) => `<tr><td>${esc(maiuscula(nomeMes(h.mes)))}</td><td>${h.realizado}</td><td>${h.cancelado}</td><td>${h.remarcado}</td><td>${pct(h.taxa)}</td></tr>`).join("")}</tbody></table></div>
-    <p class="muted" style="font-size:13px;margin-top:14px">Como contamos: <b>garantido</b> = realizado ou confirmado (status operacional no Notion, ou artista confirmou e a casa liberou ou fechou). <b>Em jogo</b> = artista ou casa pendente, ou em negociação. Datas do calendário do Apresenta a menos de ${PRAZO_APRESENTA} dias só saem com exceção ao prazo e não entram na projeção. <b>Projeção</b> = garantidos + datas em jogo dentro do prazo × conversão. <b>Prazo da oferta</b> = dia 20 do segundo mês anterior. Cancelados e remarcados não contam para a meta e ficam à parte. As metas digitadas aqui ficam só neste navegador.</p>`;
+    <p class="muted" style="font-size:13px;margin-top:14px">Como contamos: <b>garantido</b> = realizado, passou sem baixa ou confirmado (status operacional no Notion, ou artista confirmou e a casa liberou ou fechou). <b>Em jogo</b> = artista ou casa pendente, ou em negociação. Datas do calendário do Apresenta a menos de ${PRAZO_APRESENTA} dias só saem com exceção ao prazo e não entram na projeção. <b>Projeção</b> = garantidos + datas em jogo dentro do prazo × conversão. <b>Prazo da oferta</b> = dia 20 do segundo mês anterior. Cancelados e remarcados não contam para a meta e ficam à parte. As metas digitadas aqui ficam só neste navegador.</p>`;
   }
 
   g.TQFunil = { ETAPAS, etapa, resumo, historico, prazoOferta, lerMetas, mesMais, tela, PRAZO_APRESENTA };
