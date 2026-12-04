@@ -7,6 +7,8 @@ on:
   schedule:
     - cron: '0 6 * * *'   # 03:00 em Brasília
     - cron: '0 9 * * *'   # 06:00, segunda tentativa
+    # Durante o dia (04/12/2026, "tem que estar 100% atualizado com o Notion"): 09h, 12h, 15h e 18h em Brasília.
+    - cron: '0 12,15,18,21 * * *'
   push:
     branches: [main]
   workflow_dispatch:
@@ -53,6 +55,33 @@ jobs:
           gh issue create \
             --title "Atualização do site falhou ($(date -u +%d/%m))" \
             --body "O site continua com a versão anterior. Log da execução - ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" || true
+
+  # Auditoria independente (04/12/2026): relê o Notion e compara com a agenda pública que foi ao ar. Só contagens no log;
+  # resultado na branch "conferencia-agenda" e aviso (issue) quando não bate.
+  conferir-agenda:
+    needs: publicar
+    if: success()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Comparar agenda pública com o Notion
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN || secrets.NOTION_TOKEN_CANDIDATAS }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch -q origin gh-pages && git show origin/gh-pages:public.json > /tmp/public.json
+          set +e; node scripts/conferir-agenda.mjs /tmp/public.json > /tmp/r.txt 2>&1; code=$?; set -e
+          cat /tmp/r.txt; echo "commit $GITHUB_SHA (${{ github.event_name }})" >> /tmp/r.txt
+          mkdir -p /tmp/g && cp /tmp/r.txt /tmp/g/resultado.txt && cd /tmp/g && git init -q -b conferencia-agenda && git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm resultado
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" conferencia-agenda
+          if [ $code -ne 0 ]; then
+            gh issue create --repo "${{ github.repository }}" --title "Agenda pública não bate com o Notion ($(date -u '+%d/%m %H:%M') UTC)" --body "$(head -3 /tmp/r.txt). Se alguém editou o Notion durante a publicação, a próxima atualização corrige; senão, verificar." || true
+            exit 1
+          fi
 
   # Checagem do acesso ao Notion junto com a atualização (antes era um agendamento separado às 07:05 que o GitHub nunca
   # disparou; Marina, 04/12/2026: "chega o notion das 07:05"). Só contagens; resultado na branch "checar-notion".

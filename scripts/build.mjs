@@ -10,7 +10,7 @@ import { mkdir, readFile, rm, writeFile, cp } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import {
-  eventosDoRetrato, lineupDoRetrato, baseDoRetrato, eventosDaApi, baseDaApi, titulosDaApi, textoDaPaginaApi, normalizar, chave,
+  eventosDoRetrato, lineupDoRetrato, baseDoRetrato, eventosDaApi, baseDaApi, titulosDaApi, textoDaPaginaApi, normalizar, chave, conferirVazamento,
 } from './dados.mjs';
 import { casasDaApi, artistasDaApi, casasDoRetrato, artistasDoRetrato, montarBases } from './bases.mjs';
 
@@ -199,13 +199,22 @@ pacotes.push([codAdm, {
 }]);
 acessos.push({ tipo: 'adm', nome: 'Administração', codigo: codAdm });
 
+const futuros = eventos.filter((e) => e.futuro);
+// Trava: nenhuma proposta em negociação na agenda pública nem nos pacotes de artista e casa. Se aparecer, nada é publicado
+// (o site fica na versão anterior e o workflow abre um aviso). O log é público: só contagens, nunca nomes.
+{
+  const v = conferirVazamento(comPropostas, futuros, pacotes.filter(([, o]) => ['artista', 'casa'].includes(o.perfil)).map(([, o]) => o));
+  if (v.total) {
+    console.error(`TRAVA: ${v.naAgenda} propostas e ${v.semConfirmacao} datas sem confirmação na agenda pública; ${v.nosPacotes} propostas em pacotes de artista/casa. Nada foi publicado.`);
+    process.exit(3);
+  }
+}
 for (const [cod, obj] of pacotes) {
   const { arquivo, conteudo } = await cifrar(cod, obj);
   await writeFile(path.join(DIST, 'b', `${arquivo}.bin`), conteudo);
 }
 
 // ---------- 5. camada pública (sem números de público) ----------
-const futuros = eventos.filter((e) => e.futuro);
 const circulacao = artistasAtivos
   .map((a) => ({ nome: a.nome, futuras: a.eventos.filter((e) => e.futuro && e.modelo !== 'Descubra' && e.artistasPublicos.includes(a.nome)) }))
   .filter((a) => a.futuras.length)

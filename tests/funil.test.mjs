@@ -81,3 +81,18 @@ const ns = normalizar([
   { id: 'v', nome: '2026-12-15: São Paulo — Artista Y', status: 'Vendas abertas', data: '2026-12-15' },
 ], {}, hoje);
 ok(ns.find((e) => e.id === 'p').proposta && !ns.find((e) => e.id === 'v').proposta, 'normalizar marca a proposta para o build tirar da agenda pública');
+
+// ---------- trava da publicação (scripts/build.mjs para se isto der diferente de zero) ----------
+const { conferirVazamento } = await import('../scripts/dados.mjs');
+const todasN = normalizar([
+  { id: 'p', nome: 'Proposta — Cidade — Artista X', status: 'Avaliando viabilidade', data: '2027-01-07', artistica: 'Em negociação' },
+  { id: 'q', nome: 'Proposta — Cidade — Artista Z', status: 'Vendas abertas', data: '2027-01-09' },
+  { id: 'v', nome: '2026-12-15: São Paulo — Artista Y', status: 'Vendas abertas', data: '2026-12-15' },
+], {}, hoje);
+const limpa = conferirVazamento(todasN, todasN.filter((e) => !e.proposta && e.futuro), [{ eventos: [{ id: 'v' }] }]);
+ok(limpa.total === 0, 'publicação limpa passa pela trava');
+ok(conferirVazamento(todasN, todasN.filter((e) => e.futuro || e.proposta), []).naAgenda === 1, 'trava pega proposta na agenda pública');
+ok(conferirVazamento(todasN, [], [{ eventos: [{ id: 'p' }] }]).nosPacotes === 1, 'trava pega proposta no pacote de artista ou casa');
+ok(conferirVazamento(todasN, [{ id: 'fantasma' }], []).semConfirmacao === 1, 'trava pega data da agenda que não existe no Notion');
+const semStatus = normalizar([{ id: 's', nome: 'Evento — Cidade', status: null, data: '2027-02-01' }], {}, hoje);
+ok(conferirVazamento(semStatus, semStatus, []).total > 0, 'trava pega data futura sem status (segunda checagem, independente do id)');

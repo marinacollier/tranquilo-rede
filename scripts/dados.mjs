@@ -243,6 +243,17 @@ const ENCERRADO = new Set(['Cancelado', 'Adiado', 'Duplicado']);
 // propostas de jan/fev apareciam na agenda pública desde 25/11). Confirmada = status operacional, ou artista confirmou e a
 // casa liberou ou fechou (mesma regra de src/funil.js).
 const OPERACIONAL = new Set(['Data confirmada', 'Pré-produção', 'Vendas abertas', 'Em andamento']);
+// Trava da publicação (04/12/2026): devolve quantas propostas (ou datas sem confirmação) iriam para fora do funil interno.
+// Duas checagens independentes: pelo id das propostas e pelo status de cada data da agenda pública.
+const PRE_CONFIRMACAO = new Set(['Avaliando viabilidade', 'Data a definir', 'Sem status', 'Suspenso']);
+export function conferirVazamento(comPropostas, agenda, pacotesExternos) {
+  const porId = new Map(comPropostas.map((e) => [e.id, e]));
+  const propostas = new Set(comPropostas.filter((e) => e.proposta).map((e) => e.id));
+  const naAgenda = agenda.filter((x) => propostas.has(x.id)).length;
+  const semConfirmacao = agenda.filter((x) => { const e = porId.get(x.id); return !e || PRE_CONFIRMACAO.has(e.status) || e.artistica === 'Não segue'; }).length;
+  const nosPacotes = pacotesExternos.flatMap((p) => p.eventos || []).filter((e) => propostas.has(e.id)).length;
+  return { naAgenda, semConfirmacao, nosPacotes, total: naAgenda + semConfirmacao + nosPacotes };
+}
 export function ehProposta(status, e) {
   if (status === 'Realizado' || OPERACIONAL.has(status)) return false;
   if (e.artistica === 'Confirmada pelo artista' && (e.liberacao === 'Liberada' || e.posicao === '✅ Fechada')) return false;
