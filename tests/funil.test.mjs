@@ -1,0 +1,68 @@
+// Funil de eventos (pedido da Marina, 04/12/2026): src/funil.js classifica as datas por etapa e calcula meta, prazo e projeção.
+import { readFileSync } from 'node:fs'; import vm from 'node:vm';
+const ctx = {}; vm.createContext(ctx);
+vm.runInContext(readFileSync(new URL('../src/funil.js', import.meta.url), 'utf8'), ctx);
+const F = ctx.TQFunil;
+const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALHA') + ' ' + m); if (!c) process.exitCode = 1; };
+const hoje = '2026-12-04';
+
+// ---------- etapas ----------
+const et = (e) => F.etapa({ d: '2027-02-10', ...e }, hoje);
+ok(et({ s: 'Duplicado' }) === null, 'duplicado não conta');
+ok(et({ s: 'Cancelado', sa: 'Confirmada pelo artista' }) === 'cancelado', 'cancelado vence qualquer situação');
+ok(et({ s: 'Adiado' }) === 'remarcado', 'adiado é remarcação, acompanhada à parte');
+ok(F.etapa({ d: '2026-11-10', s: 'Realizado' }, hoje) === 'realizado', 'realizado');
+ok(F.etapa({ d: '2026-11-10', s: 'Vendas abertas' }, hoje) === 'realizado', 'data passada com status operacional conta como realizada');
+ok(F.etapa({ d: '2026-11-10', s: 'Avaliando viabilidade', sa: 'Em negociação' }, hoje) === 'vencido', 'proposta que passou sem confirmar não vira realizada');
+ok(et({ s: 'Avaliando viabilidade', sa: 'Não segue', pc: '✅ Fechada' }) === 'nao_segue', 'não segue sai do funil');
+ok(et({ s: 'Avaliando viabilidade', pc: '⛔ Parada' }) === 'travado', 'casa parada = travado');
+ok(et({ s: 'Suspenso' }) === 'travado', 'suspenso = travado');
+ok(et({ s: 'Vendas abertas' }) === 'confirmado', 'vendas abertas = confirmado');
+ok(et({ s: 'Data confirmada' }) === 'confirmado', 'data confirmada = confirmado');
+ok(et({ s: 'Avaliando viabilidade', sa: 'Confirmada pelo artista', lc: 'Liberada' }) === 'confirmado', 'artista confirmou + casa liberou = confirmado');
+ok(et({ s: 'Avaliando viabilidade', sa: 'Confirmada pelo artista', pc: '✅ Fechada' }) === 'confirmado', 'artista confirmou + casa fechada = confirmado');
+ok(et({ s: 'Avaliando viabilidade', sa: 'Confirmada pelo artista', lc: 'A confirmar' }) === 'so_artista', 'só o artista confirmou');
+ok(et({ s: 'Avaliando viabilidade', sa: 'Em negociação', pc: '✅ Fechada' }) === 'so_casa', 'só a casa fechou');
+ok(et({ s: 'Avaliando viabilidade', sa: 'Em negociação', lc: 'A confirmar' }) === 'negociacao', 'em negociação');
+ok(et({ s: 'Data a definir' }) === 'negociacao', 'evento normal sem confirmação = em negociação');
+
+// ---------- prazos ----------
+ok(F.prazoOferta('2027-01') === '2026-11-20', 'oferta de janeiro fecha em 20/11');
+ok(F.prazoOferta('2027-03') === '2027-01-20', 'oferta de março fecha em 20/01');
+ok(F.mesMais('2026-12', 1) === '2027-01' && F.mesMais('2027-01', -2) === '2026-11', 'virada de ano');
+
+// ---------- resumo de um mês ----------
+const neg = (d, extra = {}) => ({ id: d + Math.random(), d, s: 'Avaliando viabilidade', sa: 'Em negociação', lc: 'A confirmar', ap: true, h: 'Casa A', ...extra });
+const datas = [
+  neg('2027-01-10'), neg('2027-01-12'), neg('2027-01-25'), neg('2027-01-26', { h: 'Casa B' }), neg('2027-01-27', { sa: 'Não segue' }),
+  { id: 'v', d: '2027-01-30', s: 'Vendas abertas', h: 'Casa C' }, { id: 'n', d: '2027-01-15', s: 'Data a definir', h: 'Casa C' }, // evento normal: sem regra de 45 dias
+  { id: 'x', d: '2027-01-20', s: 'Cancelado', h: 'Casa A' },
+];
+const r = F.resumo(datas, '2027-01', hoje, { meta: 10, taxa: 0.5 });
+ok(r.garantidos === 1, `1 garantido (veio ${r.garantidos})`);
+ok(r.emJogo.length === 5, `5 em jogo (veio ${r.emJogo.length})`);
+ok(r.fora === 2 && r.dentro === 3, `Apresenta antes de 18/01 só com exceção: 2 fora, 3 dentro (veio ${r.fora}/${r.dentro})`);
+ok(r.projecao === 1 + Math.round(3 * 0.5), `projeção = garantidos + dentro × conversão (veio ${r.projecao})`);
+ok(r.falta === 9 && r.precisaNegociar === 18 && r.deficit === 15, `faltam 9, pede 18 negociadas, faltam 15 no funil (veio ${r.falta}/${r.precisaNegociar}/${r.deficit})`);
+ok(r.sinal === 'vermelho', 'abaixo da meta = vermelho');
+ok(r.n.cancelado === 1 && r.n.nao_segue === 1, 'cancelado e não segue contados à parte');
+ok(r.casas === 3, `3 casas com data viva (veio ${r.casas})`);
+ok(r.diasPrazo < 0, 'prazo da oferta de janeiro já passou em 04/12');
+ok(F.resumo(datas, '2027-01', hoje, { meta: 1 }).sinal === 'verde', 'meta atingida = verde');
+ok(F.resumo(datas, '2027-01', hoje, { meta: 3, taxa: 0.7 }).sinal === 'amarelo', 'meta ao alcance da projeção = amarelo');
+ok(F.resumo(datas, '2027-01', hoje).sinal === 'sem_meta', 'sem meta, sem semáforo');
+
+// ---------- histórico ----------
+const hist = F.historico([{ d: '2026-11-03', s: 'Realizado' }, { d: '2026-11-04', s: 'Realizado' }, { d: '2026-11-05', s: 'Cancelado' }, { d: '2026-11-06', s: 'Adiado' }, { d: '2026-11-07', s: 'Avaliando viabilidade', sa: 'Não segue' }], hoje);
+const nov = hist.find((h) => h.mes === '2026-11');
+ok(nov.realizado === 2 && nov.cancelado === 1 && nov.remarcado === 1 && nov.taxa === 0.5, 'novembro: 2 de 4 aconteceram (não segue fica fora da conta)');
+
+// ---------- metas ----------
+const m = F.lerMetas('2027-01:40, 2027-02:45,2027-03:60 lixo');
+ok(m['2027-01'] === 40 && m['2027-03'] === 60 && Object.keys(m).length === 3, 'lê metas do segredo e ignora o que não é meta');
+
+// ---------- tela ----------
+const html = F.tela({ hoje, funil: datas.map((e) => ({ ...e, c: 'São Paulo', a: ['Artista <b>'] })) }, { metas: { '2027-01': 10 } });
+ok(html.includes('Funil de eventos') && html.includes('Janeiro de 2027'), 'tela monta os meses');
+ok(!html.includes('<b>\'') && html.includes('Artista &lt;b&gt;'), 'nome de artista é escapado');
+ok(html.includes('só com exceção'), 'tela avisa quem está fora do prazo');

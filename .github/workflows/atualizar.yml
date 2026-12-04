@@ -41,6 +41,7 @@ jobs:
           SITE_SECRET: ${{ secrets.SITE_SECRET }}
           NOTION_TOKEN: ${{ secrets.NOTION_TOKEN || secrets.NOTION_TOKEN_CANDIDATAS }}
           SITE_DOMINIO: ${{ vars.SITE_DOMINIO }}
+          FUNIL_METAS: ${{ secrets.FUNIL_METAS }}   # metas do funil por mês, ex. 2027-01:40,2027-02:45,2027-03:60
         run: |
           git remote set-url origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
           ./scripts/publicar.sh

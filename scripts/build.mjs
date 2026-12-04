@@ -161,6 +161,13 @@ async function pacote(tipo, id, nome, conteudo, extra = {}) {
 }
 
 const todos = eventos.map(compacto);
+// Funil de eventos (aba "Funil", só equipe e adm): status e etapas da negociação, dos últimos 7 meses em diante.
+// Metas por mês vêm do segredo FUNIL_METAS ("2027-01:40,2027-02:45,2027-03:60"), para não ficarem no repositório público.
+const seteMeses = new Date(new Date(hoje).getTime() - 214 * 864e5).toISOString().slice(0, 10);
+const funil = eventos.filter((e) => e.data >= seteMeses).map((e) => ({
+  id: e.id, d: e.data, s: e.status, sa: e.artistica, lc: e.liberacao, pc: e.posicao, ap: e.apresenta, c: e.cidade, h: e.casa, k: e.casaId, a: e.artistas,
+}));
+const metasFunil = Object.fromEntries((process.env.FUNIL_METAS || '').split(/[,;\s]+/).map((p) => p.match(/^(\d{4}-\d{2})[:=](\d+)$/)).filter(Boolean).map((m) => [m[1], +m[2]]));
 const baseOk = base.map((b) => ({ id: b.id, q: b.pergunta, s: b.status }));
 
 // Dados públicos do espaço (base Casas do Notion): sugestões na Ficha da casa e endereço clicável para artista e equipe.
@@ -180,11 +187,11 @@ for (const c of [...casas.values()].sort((x, y) => x.nome.localeCompare(y.nome))
     ficha_notion: { ...(/^Casa (em|da rede)\b/.test(c.nome) ? {} : { nome: c.nome }), ...(fichaNotion[String(c.id).replace(/-/g, '')] || {}) },
   }, { cidades: c.cidade });
 }
-await pacote('equipe', 'equipe', 'Equipe Tranquilo', { eventos: todos, base: baseOk, metodo, enderecos: enderecosDe(eventos), fichas: fichaNotion, noites: noitesDe(eventos), notion: { fonte: fonteBases, ...bases.equipe } });
+await pacote('equipe', 'equipe', 'Equipe Tranquilo', { eventos: todos, base: baseOk, metodo, enderecos: enderecosDe(eventos), fichas: fichaNotion, noites: noitesDe(eventos), notion: { fonte: fonteBases, ...bases.equipe }, funil, metasFunil });
 // O pacote de adm leva a lista de todos os códigos, para distribuir.
 const codAdm = await codigo('adm', 'adm');
 pacotes.push([codAdm, {
-  ...comum, perfil: 'adm', nome: 'Administração', eventos: todos, base: baseOk, metodo, enderecos: enderecosDe(eventos), fichas: fichaNotion, noites: noitesDe(eventos), notion: { fonte: fonteBases, ...bases.adm },
+  ...comum, perfil: 'adm', nome: 'Administração', eventos: todos, base: baseOk, metodo, enderecos: enderecosDe(eventos), fichas: fichaNotion, noites: noitesDe(eventos), notion: { fonte: fonteBases, ...bases.adm }, funil, metasFunil,
   acessos: [...acessos, { tipo: 'adm', nome: 'Administração', codigo: codAdm }],
 }]);
 acessos.push({ tipo: 'adm', nome: 'Administração', codigo: codAdm });
@@ -215,7 +222,7 @@ const publico = {
 await writeFile(path.join(DIST, 'public.json'), JSON.stringify(publico));
 // Base de conhecimento (títulos) e Método para todo mundo: artista, casa e equipe (pedido da Marina, 17/11/2026).
 await writeFile(path.join(DIST, 'referencia.json'), JSON.stringify({ base: baseOk, metodo }));
-for (const arq of ['index.html', 'config.js', 'diario.js', 'regras.js', 'tour.js', 'campanha.js', 'equipe.js', 'modelos.js', 'operacao.js', 'historico.js', 'propostas.js', 'prefichas.js', 'contrato.js', 'conta.js', 'candidatura.js', 'seja-parceira.html', 'cidades.json', 'bases.json', 'img', 'vendor']) await cp(path.join(RAIZ, 'src', arq), path.join(DIST, arq), { recursive: true });
+for (const arq of ['index.html', 'config.js', 'diario.js', 'regras.js', 'tour.js', 'campanha.js', 'equipe.js', 'modelos.js', 'operacao.js', 'historico.js', 'funil.js', 'propostas.js', 'prefichas.js', 'contrato.js', 'conta.js', 'candidatura.js', 'seja-parceira.html', 'cidades.json', 'bases.json', 'img', 'vendor']) await cp(path.join(RAIZ, 'src', arq), path.join(DIST, arq), { recursive: true });
 // Versão nos scripts (?v=...): o navegador baixa de novo a cada publicação, em vez de usar o arquivo guardado.
 for (const pag of ['index.html', 'seja-parceira.html']) await writeFile(path.join(DIST, pag), (await readFile(path.join(DIST, pag), 'utf8')).replaceAll('__V__', Date.now().toString(36)));
 await writeFile(path.join(DIST, '.nojekyll'), '');

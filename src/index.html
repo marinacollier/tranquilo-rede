@@ -245,6 +245,11 @@ td .vazio{border:0;background:none;padding:34px 16px}
 .month .hd{aspect-ratio:auto;background:none;text-align:center;color:var(--ink-4);font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
 .progress{height:8px;background:var(--raised);border-radius:99px;overflow:hidden}
 .progress>i{display:block;height:100%;background:linear-gradient(90deg,var(--violet),var(--pink));border-radius:99px}
+/* Funil de eventos: garantidos (cheio) + projeção (listrado), sobre a meta */
+.funil-barra{display:flex;margin-top:8px}.funil-barra>i{border-radius:0}.funil-barra>i:first-child{border-radius:99px 0 0 99px}
+.funil-barra>i.proj{background:repeating-linear-gradient(45deg,var(--violet) 0 4px,transparent 4px 8px);opacity:.55}
+.funil-num .v{font-size:32px;font-weight:700;line-height:1.1}.funil-etapas{display:flex;flex-wrap:wrap;gap:6px}
+.funil-leitura{margin:12px 0 0;padding-left:18px;font-size:14px;display:grid;gap:4px}
 
 .md{color:var(--ink-2)}
 .md h1{font-size:28px}.md h2{font-size:22px;margin-top:26px}.md h3{color:var(--ink)}
@@ -953,6 +958,7 @@ input::placeholder,textarea::placeholder{color:#8a909b}
 <script src="equipe.js?v=__V__"></script>
 <script src="modelos.js?v=__V__"></script>
 <script src="operacao.js?v=__V__"></script>
+<script src="funil.js?v=__V__"></script>
 <script src="historico.js?v=__V__"></script>
 <script src="contrato.js?v=__V__"></script>
 <script src="propostas.js?v=__V__"></script>
@@ -1076,8 +1082,8 @@ function rodape() {
 // ---------- estado ----------
 const S = { pub: null, pac: null, aba: null, filtros: { periodo: "12m", modelo: "Todos" }, datas: { cidade: "", modelo: "", status: "", q: "", quando: "futuras" } };
 const PERFIS = {
-  adm: { rotulo: "Administração", abas: [["estrategia","O que está dando certo"],["operacao","Operação"],["datas","Datas"],["artistas","Histórico dos artistas (Notion)"],["casas","Histórico das casas (Notion)"],["base_artistas","Base de artistas (Notion)"],["base_casas","Base de casas (Notion)"],["base","Base de conhecimento"],["metodo","Método"],["acessos","Acessos"]] },
-  equipe: { rotulo: "Equipe", abas: [["operacao","Operação"],["datas","Datas"],["artistas","Histórico dos artistas (Notion)"],["casas","Histórico das casas (Notion)"],["base_artistas","Base de artistas (Notion)"],["base_casas","Base de casas (Notion)"],["base","Base de conhecimento"],["metodo","Método"]] },
+  adm: { rotulo: "Administração", abas: [["estrategia","O que está dando certo"],["funil","Funil de eventos"],["operacao","Operação"],["datas","Datas"],["artistas","Histórico dos artistas (Notion)"],["casas","Histórico das casas (Notion)"],["base_artistas","Base de artistas (Notion)"],["base_casas","Base de casas (Notion)"],["base","Base de conhecimento"],["metodo","Método"],["acessos","Acessos"]] },
+  equipe: { rotulo: "Equipe", abas: [["funil","Funil de eventos"],["operacao","Operação"],["datas","Datas"],["artistas","Histórico dos artistas (Notion)"],["casas","Histórico das casas (Notion)"],["base_artistas","Base de artistas (Notion)"],["base_casas","Base de casas (Notion)"],["base","Base de conhecimento"],["metodo","Método"]] },
   artista: { rotulo: "Artista", abas: [["agenda","Minha agenda"],["pracas","Praças da rede"],["duvidas","Dúvidas frequentes"]] },
   casa: { rotulo: "Casa", abas: [["minhas","Minhas datas"],["roteiro","Roteiro da noite"],["duvidas","Dúvidas frequentes"]] },
 };
@@ -1424,6 +1430,15 @@ const TELAS = {
     <h2>Por artista</h2><p class="sub">Artistas com público lançado neste recorte. A lista completa está na aba Artistas.</p>${tabela("art", col("Artista"), blocos.artista.filter((l) => l.comPublico).map((l) => ({ ...l, _click: "artista:" + l.nome })), { i: 2, dir: -1 })}
     <p class="muted" style="font-size:13px;margin-top:14px">Sinal: <span class="badge b-good">Escalar</span> <span class="badge b-warn">Manter e observar</span> <span class="badge b-crit">Atenção</span> <span class="badge">Sem base de público</span> (menos de 3 noites com público lançado). Cidade, casa e artista são comparados com noites do mesmo formato (Descubra com Descubra, Clássico com Clássico); modelo é comparado com a rede.</p>`;
   },
+  // Funil de eventos (04/12/2026): metas e conversão digitadas ficam só neste navegador; o padrão vem do segredo FUNIL_METAS.
+  funil() {
+    const P = S.pac;
+    if (!window.TQFunil || !P?.funil) return vazio("Funil ainda não disponível", "Aparece na próxima atualização do portal, que traz as etapas de negociação do Notion.");
+    let locais = {}; try { locais = JSON.parse(store.get("tq-funil-metas") || "{}"); } catch { locais = {}; }
+    const metas = { ...(P.metasFunil || {}), ...locais };
+    const taxa = Number(store.get("tq-funil-taxa")) || 0.5;
+    return TQFunil.tela(P, { metas, taxa });
+  },
   operacao() {
     const P = S.pac, hoje = P.hoje;
     const mesAtual = hoje.slice(0, 7), prox = new Date(+hoje.slice(0, 4), +hoje.slice(5, 7), 1).toISOString().slice(0, 7);
@@ -1665,7 +1680,7 @@ const GRUPOS = [
   ["Sua casa", ["datas_casa", "ficha", "equipe_g", "disp_g", "contr_g"]],
   ["Sua área", ["passos", "inscricao", "disp_artista", "contratos_meus", "art_mkt", "meu_hist"]],
   ["Seu trabalho", ["g_hoje", "g_datas", "g_artistas", "g_casas", "g_contratos", "g_campanhas", "convites", "g_adm"]],
-  ["Agora", ["hoje", "feito", "geral", "inicio", "painel", "datas_portal", "lado_a_lado", "minha_funcao", "trilha", "campanha", "operacao", "agenda", "minhas"]],
+  ["Agora", ["hoje", "feito", "geral", "inicio", "painel", "datas_portal", "lado_a_lado", "minha_funcao", "trilha", "campanha", "funil", "operacao", "agenda", "minhas"]],
   ["Entrada na rede", ["fichas_artistas", "casas_cad", "trilhas", "agenda_casas", "prontidao", "documentos", "pessoas", "historico"]],
   ["A rede", ["estrategia", "datas", "artistas", "casas", "pracas", "demanda", "campanhas", "relatos"]],
   ["Seu cadastro", ["cadastro_casa", "equipe_casa"]],
@@ -1675,7 +1690,7 @@ const GRUPOS = [
 // Administração e equipe sem área (pedido da Marina, 17/11/2026): menu separado por assunto, como a rede pensa.
 const GRUPOS_CENTRAL = [
   // Menu da administração por acesso (pedido da Marina, 17/11/2026): o que todos veem, depois o bloco de cada pessoa.
-  ["Para todos", ["inicio", "painel", "agenda_casas", "convites"]],
+  ["Para todos", ["inicio", "painel", "funil", "agenda_casas", "convites"]],
   ["Gui · Casas e franqueados", ["casas_cad", "trilhas", "casas", "documentos"]],
   ["Isa · Artistas e datas", ["datas_portal", "lado_a_lado", "fichas_artistas", "artistas", "datas", "operacao"]],
   ["Bruno · Marketing", ["campanhas", "demanda"]],
@@ -1730,7 +1745,7 @@ const ICONES = {
   documentos: ic('<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/>'),
   duvidas: ic('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 015 .5c0 1.5-2.5 2-2.5 3.5M12 17v.5"/>'),
   relatos: ic('<path d="M4 5h16v11H8l-4 4z"/><path d="M12 8v3M12 13.5v.5"/>'),
-  passos: ic('<path d="M5 12l4 4L19 6"/>'), operacao: ic('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
+  passos: ic('<path d="M5 12l4 4L19 6"/>'), funil: ic('<path d="M3 5h18l-7 8v6l-4 2v-8z"/>'), operacao: ic('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
   agenda: ic('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>'), minhas: ic('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
   fichas_artistas: ic('<path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/>'), casas_cad: ic('<path d="M4 20V10l8-6 8 6v10"/><path d="M10 20v-6h4v6"/>'),
   convites: ic('<path d="M4 6h16v12H4z"/><path d="M4 7l8 6 8-6"/>'), prontidao: ic('<path d="M9 5h10M9 12h10M9 19h10"/><path d="M4 5l1 1 2-2M4 12l1 1 2-2M4 19l1 1 2-2"/>'),
@@ -1825,6 +1840,12 @@ function ligar() {
   on("#dQ", "oninput", (e) => { S.datas.q = e.target.value; clearTimeout(S.t); S.t = setTimeout(() => { render(); const i = $("#dQ"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); });
   on("#bq", "oninput", (e) => { S.bq = e.target.value; clearTimeout(S.t); S.t = setTimeout(() => { render(); const i = $("#bq"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 200); });
   on("#acf", "onchange", (e) => { S.acf = e.target.value; render(); });
+  on("#funilTaxa", "onchange", (e) => { store.set("tq-funil-taxa", e.target.value); render(); });
+  document.querySelectorAll(".funilMeta").forEach((el) => { el.onchange = () => {
+    let m = {}; try { m = JSON.parse(store.get("tq-funil-metas") || "{}"); } catch { m = {}; }
+    if (el.value === "") delete m[el.dataset.mes]; else m[el.dataset.mes] = Math.max(0, Math.round(+el.value));
+    store.set("tq-funil-metas", JSON.stringify(m)); render();
+  }; });
 }
 // Busca e filtros das bases do Notion (Casas e Artistas): o filtro volta para os primeiros 30.
 document.addEventListener("input", (ev) => {

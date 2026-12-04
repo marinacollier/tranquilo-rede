@@ -10,7 +10,7 @@ Painel da rede Tranquilo, gerado a partir do Notion e publicado no GitHub Pages:
 | Público (sem código) | Agenda, artistas em circulação e cidades. Nenhum número de público. |
 | Artista | As próprias datas, o público de cada noite e a faixa típica de cada praça, incluindo as praças onde ainda não tocou. |
 | Casa | As próprias datas, o público por noite comparado com a cidade e a rede, e o roteiro da noite do método V0.1. |
-| Equipe | Operação da rodada dos 50, alertas, todas as datas, base de conhecimento e método. |
+| Equipe | Funil de eventos (metas por mês, etapas da negociação e projeção), operação da rodada dos 50, alertas, todas as datas, base de conhecimento e método. |
 | Administração | Tudo da equipe, mais o painel "O que está dando certo" (cidade, modelo, casa e artista) e a lista de códigos para distribuir. |
 
 Cada perfil recebe um pacote criptografado (AES-256-GCM) cuja chave sai do próprio código de acesso.

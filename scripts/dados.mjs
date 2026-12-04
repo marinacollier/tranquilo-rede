@@ -137,6 +137,9 @@ export async function eventosDaApi(token) {
       cap: v('Expectativa de público / Capacidade trabalhada - manual'), link: v('Link público de ingressos'),
       casa: (v('Casa (Venue)') || [])[0] || null, tipo: (v('Tipo de evento') || [])[0] || null,
       praca: (v('Realizado por') || [])[0] || null, clima: v('Tempo e clima'),
+      // Funil de eventos (04/12/2026): etapas da negociação. Só entram nos pacotes de equipe e adm.
+      artistica: v('Situação artística da data'), liberacao: v('Liberação da casa'), posicao: v('Posição da casa'),
+      apresenta: v('Calendário de negociação Apresenta') === true,
     };
   }).filter((e) => e.data);
 }
@@ -272,6 +275,7 @@ export function normalizar(eventosBrutos, titulos = {}, hoje = diaEmSP(new Date(
         id: e.id, nome: e.nome, data: e.data, status, cidade,
         modelo: modeloDe(e), casaId: e.casa, casa: nomeCasa(e.casa, cidade), artistas, artistasPublicos,
         publico: publico != null && publico > 0 ? publico : null, vendidos: soma, cap,
+        artistica: e.artistica || null, liberacao: e.liberacao || null, posicao: e.posicao || null, apresenta: !!e.apresenta,
         link: e.link && /^https?:\/\//i.test(e.link) && !/linkdesativado|linkinutilizado/.test(e.link) ? e.link : null, clima: e.clima,
         realizado: passado && !ENCERRADO.has(status),
         cancelado: ENCERRADO.has(status) && status !== 'Duplicado',
