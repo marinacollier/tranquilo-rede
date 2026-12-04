@@ -238,6 +238,17 @@ function modeloDe(e) {
 }
 
 const ENCERRADO = new Set(['Cancelado', 'Adiado', 'Duplicado']);
+// Proposta = data ainda em negociação (calendário do Apresenta, "Avaliando viabilidade", "Data a definir"...). Só existe nos
+// painéis internos (aba Funil); nunca vai para a agenda pública nem para os pacotes de artista e casa (04/12/2026: 145
+// propostas de jan/fev apareciam na agenda pública desde 25/11). Confirmada = status operacional, ou artista confirmou e a
+// casa liberou ou fechou (mesma regra de src/funil.js).
+const OPERACIONAL = new Set(['Data confirmada', 'Pré-produção', 'Vendas abertas', 'Em andamento']);
+export function ehProposta(status, e) {
+  if (status === 'Realizado' || OPERACIONAL.has(status)) return false;
+  if (e.artistica === 'Confirmada pelo artista' && (e.liberacao === 'Liberada' || e.posicao === '✅ Fechada')) return false;
+  if (ENCERRADO.has(status)) return ['Em negociação', 'Não segue'].includes(e.artistica);
+  return true;
+}
 
 export function normalizar(eventosBrutos, titulos = {}, hoje = diaEmSP(new Date().toISOString()), lineup = {}) {
   const nomesCasa = {};
@@ -276,6 +287,7 @@ export function normalizar(eventosBrutos, titulos = {}, hoje = diaEmSP(new Date(
         modelo: modeloDe(e), casaId: e.casa, casa: nomeCasa(e.casa, cidade), artistas, artistasPublicos,
         publico: publico != null && publico > 0 ? publico : null, vendidos: soma, cap,
         artistica: e.artistica || null, liberacao: e.liberacao || null, posicao: e.posicao || null, apresenta: !!e.apresenta,
+        proposta: ehProposta(status, e),
         link: e.link && /^https?:\/\//i.test(e.link) && !/linkdesativado|linkinutilizado/.test(e.link) ? e.link : null, clima: e.clima,
         realizado: passado && !ENCERRADO.has(status),
         cancelado: ENCERRADO.has(status) && status !== 'Duplicado',

@@ -1330,6 +1330,11 @@ function tutorialCodigo(primeira, desde) {
   });
 }
 
+// Metas do funil por mês: as do segredo FUNIL_METAS, com o que a pessoa digitou neste navegador por cima.
+function metasFunil(P) {
+  let locais = {}; try { locais = JSON.parse(store.get("tq-funil-metas") || "{}"); } catch { locais = {}; }
+  return { ...(P?.metasFunil || {}), ...locais };
+}
 // O que a operação precisa olhar: usado na aba Operação e no "Comece por aqui".
 function alertasOperacao(P) {
   const hoje = P.hoje, dias = (n) => new Date(new Date(hoje).getTime() + n * 864e5).toISOString().slice(0, 10);
@@ -1434,8 +1439,7 @@ const TELAS = {
   funil() {
     const P = S.pac;
     if (!window.TQFunil || !P?.funil) return vazio("Funil ainda não disponível", "Aparece na próxima atualização do portal, que traz as etapas de negociação do Notion.");
-    let locais = {}; try { locais = JSON.parse(store.get("tq-funil-metas") || "{}"); } catch { locais = {}; }
-    const metas = { ...(P.metasFunil || {}), ...locais };
+    const metas = metasFunil(P);
     const taxa = Number(store.get("tq-funil-taxa")) || 0.5;
     return TQFunil.tela(P, { metas, taxa });
   },
@@ -1446,8 +1450,10 @@ const TELAS = {
     const em14 = new Date(new Date(hoje).getTime() + 14 * 864e5).toISOString().slice(0, 10);
     const alertas = alertasOperacao(P);
     const cal = (m) => { const [y, mm] = m.split("-").map(Number), ini = new Date(y, mm - 1, 1).getDay(), dias = new Date(y, mm, 0).getDate(), evs = doMes(m); let h = SEMANA.map((s) => `<div class="hd">${s}</div>`).join("") + "<div></div>".repeat(ini).replace(/<div><\/div>/g, '<div style="background:none"></div>'); for (let d = 1; d <= dias; d++) { const iso = `${m}-${String(d).padStart(2, "0")}`, n = evs.filter((e) => e.d === iso); h += `<div class="${n.length ? "has" : ""}" title="${esc(n.map((e) => e.c + " · " + (e.a[0] || e.m)).join("\n"))}"><span>${d}</span>${n.length ? `<b>${n.length}</b>` : ""}</div>`; } return `<div class="month">${h}</div>`; };
-    const bloco = (m) => { const evs = doMes(m), n = evs.length, porC = [...agrupar(evs, (e) => e.c)].sort((a, b) => b[1].length - a[1].length); return `<div class="card"><div class="row"><b>${MESES_L[+m.slice(5) - 1]} de ${m.slice(0, 4)}</b><span class="muted">${n} de 50</span></div><div class="progress" style="margin:8px 0 12px" title="${n} de 50 datas"><i style="width:${Math.min(100, n / 50 * 100)}%"></i></div>${cal(m)}<div style="margin-top:10px">${porC.map(([c, es]) => `<span class="pill">${esc(c)} · ${es.length}</span>`).join("")}</div></div>`; };
-    return `<div class="tag">Operação</div><h1>Rodada dos 50</h1><p class="sub">Quantas datas já estão de pé neste mês e no próximo, o que precisa de atenção e o que acontece nos próximos 14 dias.</p>
+    // Desde 04/12/2026 só contam datas confirmadas ou realizadas: propostas em negociação ficam no Funil (P.eventos já vem sem elas).
+    const metas = metasFunil(P), emJogo = (m) => window.TQFunil && P.funil ? TQFunil.resumo(P.funil, m, hoje).emJogo.length : null;
+    const bloco = (m) => { const evs = doMes(m), n = evs.length, meta = metas[m] ?? 50, j = emJogo(m), porC = [...agrupar(evs, (e) => e.c)].sort((a, b) => b[1].length - a[1].length); return `<div class="card"><div class="row"><b>${MESES_L[+m.slice(5) - 1]} de ${m.slice(0, 4)}</b><span class="muted">${n} de ${meta} confirmadas</span></div><div class="progress" style="margin:8px 0 6px" title="${n} de ${meta} datas confirmadas ou realizadas"><i style="width:${Math.min(100, n / Math.max(1, meta) * 100)}%"></i></div>${j ? `<div class="muted" style="font-size:13px;margin-bottom:10px">+ ${j} ${j === 1 ? "data" : "datas"} em negociação · <a href="#" data-ir="funil">ver no Funil</a></div>` : '<div style="margin-bottom:10px"></div>'}${cal(m)}<div style="margin-top:10px">${porC.map(([c, es]) => `<span class="pill">${esc(c)} · ${es.length}</span>`).join("")}</div></div>`; };
+    return `<div class="tag">Operação</div><h1>Datas do mês</h1><p class="sub">Quantas datas já estão confirmadas neste mês e no próximo, contra a meta do Funil, o que precisa de atenção e o que acontece nos próximos 14 dias. Propostas em negociação não contam aqui: ficam no Funil de eventos.</p>
     <div class="grid g2">${bloco(mesAtual)}${bloco(prox)}</div>
     <h2>Precisa de atenção <span class="muted">· ${alertas.length}</span></h2><p class="sub">Gerado a partir do Notion a cada atualização. Clique para ver a ficha.</p>
     <div class="list">${alertas.map((a) => `<div class="alert ${a.k === "crit" ? "crit" : a.k === "warn" ? "warn" : ""}" data-ev="${a.e.id}" tabindex="0" style="cursor:pointer"><b>${esc(a.t)}</b>${dt(a.e.d)} · ${esc(a.e.c)} · ${esc(a.e.a[0] || a.e.m)} · ${esc(a.e.h || "sem casa")}</div>`).join("") || `<p class="muted">Nada pendente.</p>`}</div>

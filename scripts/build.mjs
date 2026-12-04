@@ -54,9 +54,12 @@ metodo ||= await readFile(path.join(RAIZ, 'data/metodo.md'), 'utf8');
 // não entram em nenhum pacote. Nada é apagado no Notion; o portal só não os mostra.
 const EH_TESTE = /\bTESTE\b|\(teste\)|teste-e2e/i;
 brutos = brutos.filter((e) => !EH_TESTE.test(e.nome || ''));
-const eventos = normalizar(brutos, titulos, hoje, await lineupDoRetrato());
-if (eventos.length < MINIMO_EVENTOS) {
-  console.error(`Só ${eventos.length} eventos lidos (mínimo ${MINIMO_EVENTOS}). Publicação abortada para não pôr dados quebrados no ar.`);
+const comPropostas = normalizar(brutos, titulos, hoje, await lineupDoRetrato());
+// Daqui em diante, "eventos" são só as datas de verdade (realizadas, confirmadas, canceladas, remarcadas). Propostas em
+// negociação ficam só no funil interno: nada de agenda pública, pacote de artista ou de casa (ver ehProposta em dados.mjs).
+const eventos = comPropostas.filter((e) => !e.proposta);
+if (comPropostas.length < MINIMO_EVENTOS) {
+  console.error(`Só ${comPropostas.length} eventos lidos (mínimo ${MINIMO_EVENTOS}). Publicação abortada para não pôr dados quebrados no ar.`);
   process.exit(2);
 }
 
@@ -164,7 +167,7 @@ const todos = eventos.map(compacto);
 // Funil de eventos (aba "Funil", só equipe e adm): status e etapas da negociação, dos últimos 7 meses em diante.
 // Metas por mês vêm do segredo FUNIL_METAS ("2027-01:40,2027-02:45,2027-03:60"), para não ficarem no repositório público.
 const seteMeses = new Date(new Date(hoje).getTime() - 214 * 864e5).toISOString().slice(0, 10);
-const funil = eventos.filter((e) => e.data >= seteMeses).map((e) => ({
+const funil = comPropostas.filter((e) => e.data >= seteMeses).map((e) => ({
   id: e.id, d: e.data, s: e.status, sa: e.artistica, lc: e.liberacao, pc: e.posicao, ap: e.apresenta, c: e.cidade, h: e.casa, k: e.casaId, a: e.artistas,
 }));
 const metasFunil = Object.fromEntries((process.env.FUNIL_METAS || '').split(/[,;\s]+/).map((p) => p.match(/^(\d{4}-\d{2})[:=](\d+)$/)).filter(Boolean).map((m) => [m[1], +m[2]]));
@@ -234,6 +237,6 @@ if (process.env.ACESSOS_SAIDA) {
 }
 
 console.log(`Fonte: ${fonte}`);
-console.log(`${eventos.length} eventos · ${eventos.filter((e) => e.realizado).length} realizados · ${futuros.length} futuros · ${cidades.length} cidades`);
+console.log(`${eventos.length} eventos (+ ${comPropostas.length - eventos.length} propostas só no funil) · ${eventos.filter((e) => e.realizado).length} realizados · ${futuros.length} futuros · ${cidades.length} cidades`);
 console.log(`Bases do Notion (${fonteBases}): ${bases.resumo.casas} casas (${bases.resumo.casasComEventos} com eventos) · ${bases.resumo.artistas} artistas (${bases.resumo.artistasComEventos} com eventos)`);
 console.log(`${pacotes.length} pacotes de acesso (${artistasAtivos.length} artistas, ${casas.size} casas, equipe, adm)`);

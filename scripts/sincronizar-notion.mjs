@@ -16,7 +16,8 @@ const lineup = {}; for (const [ev, nome] of await ler('lineup.psv')) (lineup[ev]
 // Com NOTION_TOKEN lê os eventos ao vivo da API (a integração enxerga Eventos); sem ele ou se a API falhar, o retrato de data/.
 let brutos;
 if (process.env.NOTION_TOKEN) {
-  try { const { eventosDaApi } = await import('./dados.mjs'); brutos = (await eventosDaApi(process.env.NOTION_TOKEN)).map((e) => [e.id, e.nome, e.status, e.data]); console.log('# Fonte: API do Notion'); }
+  // Propostas em negociação (calendário do Apresenta etc.) nunca entram: o log é público (04/12/2026).
+  try { const { eventosDaApi, ehProposta } = await import('./dados.mjs'); brutos = (await eventosDaApi(process.env.NOTION_TOKEN)).filter((e) => !ehProposta(e.status || 'Sem status', e)).map((e) => [e.id, e.nome, e.status, e.data]); console.log('# Fonte: API do Notion'); }
   catch (e) { console.log(`# API do Notion respondeu ${e.status || 'com erro'}; usando o retrato de data/`); }
 }
 brutos ||= await ler('eventos.psv');

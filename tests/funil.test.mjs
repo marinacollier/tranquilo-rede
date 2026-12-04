@@ -66,3 +66,18 @@ const html = F.tela({ hoje, funil: datas.map((e) => ({ ...e, c: 'São Paulo', a:
 ok(html.includes('Funil de eventos') && html.includes('Janeiro de 2027'), 'tela monta os meses');
 ok(!html.includes('<b>\'') && html.includes('Artista &lt;b&gt;'), 'nome de artista é escapado');
 ok(html.includes('só com exceção'), 'tela avisa quem está fora do prazo');
+
+// ---------- propostas fora da agenda pública e dos pacotes de artista e casa (scripts/dados.mjs) ----------
+const { ehProposta, normalizar } = await import('../scripts/dados.mjs');
+ok(ehProposta('Avaliando viabilidade', { artistica: 'Em negociação' }), 'proposta em negociação é proposta');
+ok(ehProposta('Avaliando viabilidade', { artistica: 'Não segue' }), 'não segue é proposta (nunca vai a público)');
+ok(ehProposta('Cancelado', { artistica: 'Em negociação' }), 'proposta cancelada antes de confirmar continua interna');
+ok(!ehProposta('Cancelado', {}), 'evento normal cancelado não é proposta');
+ok(!ehProposta('Vendas abertas', {}) && !ehProposta('Realizado', {}), 'vendas abertas e realizado não são proposta');
+ok(!ehProposta('Avaliando viabilidade', { artistica: 'Confirmada pelo artista', liberacao: 'Liberada' }), 'artista confirmou + casa liberou: sai do funil e vai para a agenda');
+ok(ehProposta('Avaliando viabilidade', { artistica: 'Confirmada pelo artista', liberacao: 'A confirmar' }), 'só o artista confirmou: continua interna');
+const ns = normalizar([
+  { id: 'p', nome: 'Proposta — Santo André — Artista X', status: 'Avaliando viabilidade', data: '2027-01-07', artistica: 'Em negociação', apresenta: true },
+  { id: 'v', nome: '2026-12-15: São Paulo — Artista Y', status: 'Vendas abertas', data: '2026-12-15' },
+], {}, hoje);
+ok(ns.find((e) => e.id === 'p').proposta && !ns.find((e) => e.id === 'v').proposta, 'normalizar marca a proposta para o build tirar da agenda pública');
