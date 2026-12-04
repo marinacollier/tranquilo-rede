@@ -52,3 +52,23 @@ jobs:
           gh issue create \
             --title "Atualização do site falhou ($(date -u +%d/%m))" \
             --body "O site continua com a versão anterior. Log da execução - ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" || true
+
+  # Checagem do acesso ao Notion junto com a atualização (antes era um agendamento separado às 07:05 que o GitHub nunca
+  # disparou; Marina, 04/12/2026: "chega o notion das 07:05"). Só contagens; resultado na branch "checar-notion".
+  checar-notion:
+    needs: publicar
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          node scripts/checar-notion.mjs > /tmp/r.txt 2>&1 || true
+          grep -E '^(OK|FALHA)' /tmp/r.txt > /tmp/s.txt || true; cat /tmp/s.txt; echo "commit $GITHUB_SHA em $(date -u +%FT%TZ) (${{ github.event_name }})" >> /tmp/s.txt
+          mkdir -p /tmp/g && mv /tmp/s.txt /tmp/g/resultado.txt && cd /tmp/g && git init -q -b checar-notion && git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm resultado
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" checar-notion
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN || secrets.NOTION_TOKEN_CANDIDATAS }}
