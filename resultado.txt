@@ -1,0 +1,6 @@
+OK    agenda pública × Notion: 11 no ar, 11 confirmadas no Notion · 0 a mais · 0 faltando · 0 com dia diferente · 0 com link diferente
+OK    capacidade das casas no funil: 282 de 333 datas com capacidade
+OK    metas do funil: 3 meses configurados (segredo FUNIL_METAS)
+OK    funil interno × Notion: 333 datas no painel, 333 no Notion (desde 2026-05-05) · 0 a mais · 0 faltando · todos os campos iguais
+      publicado em 2026-12-05T10:12:40.245Z (fonte: API do Notion); conferido em 2026-12-05T10:13:09.640Z
+commit 610a9507191b02d3cff73b5b9b4ec1ccf8e789ac (push)
