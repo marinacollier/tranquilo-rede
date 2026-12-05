@@ -168,7 +168,7 @@ const todos = eventos.map(compacto);
 // Metas por mês vêm do segredo FUNIL_METAS ("2027-01:40,2027-02:45,2027-03:60"), para não ficarem no repositório público.
 const seteMeses = new Date(new Date(hoje).getTime() - 214 * 864e5).toISOString().slice(0, 10);
 const funil = comPropostas.filter((e) => e.data >= seteMeses).map((e) => ({
-  id: e.id, d: e.data, s: e.status, sa: e.artistica, lc: e.liberacao, pc: e.posicao, ap: e.apresenta, c: e.cidade, h: e.casa, k: e.casaId, a: e.artistas,
+  id: e.id, d: e.data, s: e.status, sa: e.artistica, lc: e.liberacao, pc: e.posicao, ap: e.apresenta, c: e.cidade, h: e.casa, k: e.casaId, x: e.cap, a: e.artistas,
 }));
 const metasFunil = Object.fromEntries((process.env.FUNIL_METAS || '').split(/[,;\s]+/).map((p) => p.match(/^(\d{4}-\d{2})[:=](\d+)$/)).filter(Boolean).map((m) => [m[1], +m[2]]));
 const baseOk = base.map((b) => ({ id: b.id, q: b.pergunta, s: b.status }));

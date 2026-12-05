@@ -70,6 +70,8 @@ if (SEGREDO && !process.argv[2]) {
   const dif = Object.entries(campos).map(([c, t]) => [t, [...notion].filter(([id, n]) => painel.has(id) && (painel.get(id)[c] ?? null) !== (n[c] ?? null)).length]).filter(([, n]) => n);
   const errosF = fA + fF + dif.reduce((x, [, n]) => x + n, 0);
   totalErros += errosF;
+  const comCap = (adm.funil || []).filter((e) => e.x > 0).length;
+  console.log(`${comCap ? 'OK   ' : 'AVISO'} capacidade das casas no funil: ${comCap} de ${painel.size} datas com capacidade`);
   const nMetas = Object.keys(adm.metasFunil || {}).length; // só a contagem: os números das metas são internos
   console.log(`${nMetas ? 'OK   ' : 'AVISO'} metas do funil: ${nMetas ? nMetas + ' meses configurados (segredo FUNIL_METAS)' : 'nenhuma; o painel usa o padrão'}`);
   console.log(`${errosF ? 'FALHA' : 'OK   '} funil interno × Notion: ${painel.size} datas no painel, ${notion.size} no Notion (desde ${desde}) · ${fA} a mais · ${fF} faltando${dif.length ? ' · diferenças: ' + dif.map(([t, n]) => `${n} em ${t}`).join(', ') : ' · todos os campos iguais'}`);

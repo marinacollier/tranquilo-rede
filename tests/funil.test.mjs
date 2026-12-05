@@ -98,3 +98,14 @@ ok(conferirVazamento(todasN, [], [{ eventos: [{ id: 'p' }] }]).nosPacotes === 1,
 ok(conferirVazamento(todasN, [{ id: 'fantasma' }], []).semConfirmacao === 1, 'trava pega data da agenda que não existe no Notion');
 const semStatus = normalizar([{ id: 's', nome: 'Evento — Cidade', status: null, data: '2027-02-01' }], {}, hoje);
 ok(conferirVazamento(semStatus, semStatus, []).total > 0, 'trava pega data futura sem status (segunda checagem, independente do id)');
+
+// ---------- capacidade das casas (base Casas de Shows, liberada para a integração em 05/12) ----------
+const { capacidadeDaCasa } = await import('../scripts/dados.mjs');
+const N = (n) => ({ type: 'number', number: n }), Fo = (n) => ({ type: 'formula', formula: { type: 'number', number: n } });
+ok(capacidadeDaCasa({ 'Capacidade consolidada de pessoas sentadas': Fo(120), 'Capacidade máxima sentado (informada)': N(100) }) === 120, 'capacidade: usa a consolidada quando existe');
+ok(capacidadeDaCasa({ 'Capacidade máxima em pé (informada)': N(300), 'Capacidade máxima sentado (informada)': N(150) }) === 150, 'capacidade: sentado vem antes do em pé');
+ok(capacidadeDaCasa({ 'Capacidade máxima em pé (informada)': N(300) }) === 180, 'capacidade: só em pé vira 60%');
+ok(capacidadeDaCasa({ Nome: { type: 'title' } }) === null, 'capacidade: sem dado fica vazia');
+const rc = F.resumo([{ id: 'a', d: '2027-01-10', s: 'Vendas abertas', x: 120 }, { id: 'b', d: '2027-01-11', s: 'Data confirmada' }, { id: 'c', d: '2027-01-12', s: 'Avaliando viabilidade', x: 500 }], '2027-01', hoje);
+ok(rc.lugares === 120 && rc.semLugar === 1, `lugares somam só as datas garantidas (veio ${rc.lugares}/${rc.semLugar})`);
+ok(F.tela({ hoje, funil: [{ id: 'a', d: '2027-01-10', s: 'Vendas abertas', x: 120, h: 'Casa' }] }).includes('120</b> lugares'), 'tela mostra os lugares garantidos');

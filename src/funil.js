@@ -81,10 +81,13 @@
     const falta = meta == null ? null : Math.max(0, meta - garantidos);
     const precisaNegociar = falta == null ? null : Math.ceil(falta / (taxa || 1));
     const casas = new Set(linhas.filter((e) => ["realizado", "sem_baixa", "confirmado", ...EM_JOGO].includes(e.etapa)).map((e) => e.h || e.k).filter(Boolean)).size;
+    // Lugares: capacidade das casas (Notion, base Casas de Shows) somada nas datas garantidas. É teto de público, não previsão.
+    const comLugar = linhas.filter((e) => ["realizado", "sem_baixa", "confirmado"].includes(e.etapa));
+    const lugares = comLugar.reduce((t, e) => t + (e.x > 0 ? e.x : 0), 0), semLugar = comLugar.filter((e) => !(e.x > 0)).length;
     const prazo = prazoOferta(mes), diasPrazo = diasEntre(hoje, prazo);
     let sinal = "sem_meta";
     if (meta != null) sinal = garantidos >= meta ? "verde" : projecao >= meta ? "amarelo" : "vermelho";
-    return { mes, nome: nomeMes(mes), linhas, n, emJogo, dentro, fora, garantidos, projecao, meta, falta, precisaNegociar, deficit: precisaNegociar == null ? null : Math.max(0, precisaNegociar - dentro), casas, prazo, diasPrazo, sinal, taxa };
+    return { mes, nome: nomeMes(mes), linhas, n, emJogo, dentro, fora, garantidos, projecao, meta, falta, precisaNegociar, deficit: precisaNegociar == null ? null : Math.max(0, precisaNegociar - dentro), casas, lugares, semLugar, prazo, diasPrazo, sinal, taxa };
   }
 
   // Metas "2027-01:40,2027-02:45" (segredo FUNIL_METAS) → { "2027-01": 40, "2027-02": 45 }
@@ -112,6 +115,7 @@
       <ul class="funil-leitura">
         <li><b>${r.emJogo.length}</b> em jogo: ${r.dentro} dentro do prazo de ${PRAZO_APRESENTA} dias${r.fora ? `, <b>${r.fora} só com exceção ao prazo</b>` : ""}</li>
         ${meta != null ? `<li>Faltam <b>${r.falta}</b> para a meta. Com ${pct(r.taxa)} de conversão, isso pede <b>${r.precisaNegociar}</b> datas negociadas${r.deficit ? `: <b>faltam ${r.deficit} no funil</b>` : ": o funil cobre"}</li>` : ""}
+        ${r.garantidos ? `<li>${r.lugares ? `Até <b>${r.lugares.toLocaleString("pt-BR")}</b> lugares nas datas garantidas (capacidade das casas)` : "Capacidade das casas ainda não cadastrada"}${r.semLugar && r.lugares ? ` · ${r.semLugar} sem capacidade no Notion` : ""}</li>` : ""}
         <li>${r.casas} ${r.casas === 1 ? "casa" : "casas"} com data viva${meta != null && r.casas ? ` · ${(meta / r.casas).toFixed(1).replace(".", ",")} datas por casa para bater a meta` : ""}</li>
       </ul></div>`;
   }
@@ -120,7 +124,7 @@
     if (!r.emJogo.length) return "";
     const ord = [...r.emJogo].sort((a, b) => a.d.localeCompare(b.d));
     return `<details class="card"><summary><b>${esc(maiuscula(r.nome))}</b> · ${r.emJogo.length} datas em jogo</summary>
-      <div class="list" style="margin-top:10px">${ord.map((e) => `<div class="row" data-ev="${esc(e.id)}" tabindex="0"><span>${ddmm(e.d)} · ${esc(e.c || "")} · ${esc(e.h || "sem casa")}${e.a?.length ? ` · ${esc(e.a.join(", "))}` : ""}</span><span><span class="badge ${COR[e.etapa]}">${esc(NOME[e.etapa])}</span>${e.foraPrazo ? ' <span class="badge b-crit">fora do prazo</span>' : ""}</span></div>`).join("")}</div></details>`;
+      <div class="list" style="margin-top:10px">${ord.map((e) => `<div class="row" data-ev="${esc(e.id)}" tabindex="0"><span>${ddmm(e.d)} · ${esc(e.c || "")} · ${esc(e.h || "sem casa")}${e.x > 0 ? ` (${e.x} lugares)` : ""}${e.a?.length ? ` · ${esc(e.a.join(", "))}` : ""}</span><span><span class="badge ${COR[e.etapa]}">${esc(NOME[e.etapa])}</span>${e.foraPrazo ? ' <span class="badge b-crit">fora do prazo</span>' : ""}</span></div>`).join("")}</div></details>`;
   }
 
   function tela(P, { metas = {}, taxa = 0.5, meses = 4 } = {}) {

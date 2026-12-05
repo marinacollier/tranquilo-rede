@@ -151,6 +151,18 @@ export async function baseDaApi(token) {
   }));
 }
 
+// Capacidade da casa, pela regra da própria base Casas de Shows: a consolidada (fórmula) quando houver; senão a sentada
+// informada; senão 60% da capacidade em pé. Sem nenhuma, null.
+export function capacidadeDaCasa(props) {
+  const num = (re, tipo) => { const p = Object.entries(props).find(([k, v]) => re.test(k) && v.type === tipo); const x = p ? (tipo === 'formula' ? p[1].formula?.number : p[1].number) : null; return typeof x === 'number' && x > 0 ? x : null; };
+  const consolidada = num(/capacidade consolidada/i, 'formula'), sentado = num(/capacidade.*sentad/i, 'number'), emPe = num(/capacidade.*em p[ée]/i, 'number');
+  if (consolidada) return Math.round(consolidada);
+  if (sentado) return sentado;
+  if (emPe) return Math.round(emPe * 0.6);
+  const outra = num(/capacidade/i, 'number');
+  return outra;
+}
+
 // Títulos de páginas relacionadas (casas, praças, modelos). Quando o banco não foi
 // compartilhado com a integração, a API devolve 404 e usamos o que dá para inferir.
 export async function titulosDaApi(token, ids) {
@@ -159,8 +171,7 @@ export async function titulosDaApi(token, ids) {
     try {
       const pg = await notion(token, 'GET', `pages/${id}`);
       const t = Object.values(pg.properties).find((p) => p.type === 'title');
-      const cap = Object.entries(pg.properties).find(([k, p]) => p.type === 'number' && /capacidade/i.test(k));
-      nomes[id] = { nome: texto(t), capacidade: cap ? cap[1].number : null };
+      nomes[id] = { nome: texto(t), capacidade: capacidadeDaCasa(pg.properties) };
     } catch (e) {
       if (e.status !== 404 && e.status !== 403) throw e;
     }
