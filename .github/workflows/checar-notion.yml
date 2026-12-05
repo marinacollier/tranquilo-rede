@@ -1,6 +1,6 @@
 name: Checar acesso ao Notion
 
-# Roda quando scripts/checar-notion.mjs muda ou à mão. Toda noite ela roda dentro de atualizar.yml (03:00 e 06:00 em Brasília),
+# Roda quando scripts/checar-notion.mjs muda ou à mão. Toda noite ela roda dentro de atualizar.yml (03:07 e 06:07 em Brasília, mais 09h07 a 18h07),
 # no lugar do agendamento das 07:05, que o GitHub nunca disparou. Só contagens; resultado na branch "checar-notion".
 on:
   push:
