@@ -1,0 +1,47 @@
+name: Vigia do site
+
+# Pedido da Marina (05/12/2026): em 05/12 as rodadas das 03h e 06h não rodaram e ninguém ficou sabendo.
+# A cada 2 horas (minuto :37, fora da hora cheia), olha quando o site foi publicado pela última vez (branch gh-pages).
+# Se passou de 10 horas (o maior intervalo normal é 21h07 → 06h07 UTC, 9 horas), dispara a atualização de novo e abre um aviso.
+# Só horários no log, nada do Notion. Resultado na branch "vigia-site".
+on:
+  schedule:
+    - cron: '37 */2 * * *'
+  push:
+    branches: [main]
+    paths: ['.github/workflows/vigia-site.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+  issues: write
+
+jobs:
+  vigiar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Conferir a idade da última publicação
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch -q --depth=1 origin gh-pages
+          ultima=$(git log -1 --format=%ct origin/gh-pages)
+          horas=$(( ($(date +%s) - ultima) / 3600 ))
+          echo "Última publicação: $(date -u -d @$ultima '+%d/%m %H:%M') UTC (há $horas h)" | tee /tmp/r.txt
+          if [ "$horas" -ge 10 ]; then
+            echo "PARADO: disparando a atualização" | tee -a /tmp/r.txt
+            gh workflow run atualizar.yml --repo "${{ github.repository }}" --ref main || true
+            gh issue create --repo "${{ github.repository }}" \
+              --title "Site ficou $horas h sem atualizar ($(date -u '+%d/%m %H:%M') UTC)" \
+              --body "A última publicação foi em $(date -u -d @$ultima '+%d/%m %H:%M') UTC. O vigia já disparou a atualização de novo; se a próxima não aparecer em gh-pages, verificar o GitHub Actions." || true
+          else
+            echo "OK: site em dia" | tee -a /tmp/r.txt
+          fi
+          echo "conferido em $(date -u +%FT%TZ) (${{ github.event_name }})" >> /tmp/r.txt
+          mkdir -p /tmp/g && mv /tmp/r.txt /tmp/g/resultado.txt && cd /tmp/g && git init -q -b vigia-site && git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm resultado
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" vigia-site
