@@ -5,10 +5,10 @@ name: Atualizar site da Rede
 # Sem SITE_SECRET configurado, o job termina sem publicar nada.
 on:
   schedule:
-    - cron: '0 6 * * *'   # 03:00 em Brasília
-    - cron: '0 9 * * *'   # 06:00, segunda tentativa
+    - cron: '7 6 * * *'   # 03:07 em Brasília (fora da hora cheia: o GitHub atrasa ou pula agendamentos às :00)
+    - cron: '7 9 * * *'   # 06:07, segunda tentativa
     # Durante o dia (04/12/2026, "tem que estar 100% atualizado com o Notion"): 09h, 12h, 15h e 18h em Brasília.
-    - cron: '0 12,15,18,21 * * *'
+    - cron: '7 12,15,18,21 * * *'
   push:
     branches: [main]
   workflow_dispatch:
