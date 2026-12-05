@@ -1,7 +1,7 @@
 name: Atualizar site da Rede
 
 # Caminho 1 (preferido quando houver chave do Notion): lê a API oficial toda noite.
-# Caminho 2: a cada push na main (a rotina noturna do Claude faz um por noite), reconstrói o site a partir de data/
+# Caminho 2: a cada push na main, reconstrói o site (pela API do Notion quando há chave; senão, a partir de data/)
 # Sem SITE_SECRET configurado, o job termina sem publicar nada.
 on:
   schedule:
