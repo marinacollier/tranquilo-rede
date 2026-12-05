@@ -2966,6 +2966,8 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
       const primeiro = (p.nome || "").split(" ")[0];
       const mes = P ? P.eventos.filter((e) => e.d.startsWith(P.hoje.slice(0, 7)) && !e.z).length : null;
       const alertas = P ? alertasOperacao(P).length : null;
+      // Meta do mês vem do Funil (segredo FUNIL_METAS ou ajuste da tela); sem meta, 50 (pedido da Marina, 05/12/2026).
+      const metaMes = (P && typeof metasFunil === "function" ? metasFunil(P)[P.hoje.slice(0, 7)] : null) ?? 50;
       const conv = (E.conv || []).filter((c) => !c.aceito_em).length;
       // "Vale olhar primeiro" por AÇÃO (pedido da Marina, 18/11/2026): os mesmos blocos do "Para você", de todas as áreas,
       // com cada linha abrindo o item; o que está zerado aparece embaixo, em "Em dia".
@@ -2981,7 +2983,7 @@ if(h.charAt(0)==="#"){e.preventDefault();var id=decodeURIComponent(h.slice(1)),e
       <div class="list" id="filaPrimeiro" style="margin-top:12px">${blocos.map((b) => blocoAcao(b, 3)).join("")}${avisos ? blocoAcao({ acao: "Responder pedidos de show", dica: "Pedidos no \u201cme avise\u201d esperando resposta.", aba: "demanda", itens: [], n: avisos }) : ""}</div>` : ""}
       <div style="margin-top:14px">${painelModelo(E, ["operacoes", "agenda", "marketing"])}</div>
       <div class="atalhos">
-        ${atalho(adm ? "estrategia" : "operacao", "#7c8ff3", mes, mes == null ? "" : "de 50 datas este mês", "Como a rede está indo", adm ? "Cidades, casas e artistas que estão acima ou abaixo da média, e onde abrir datas a seguir." : "Calendário do mês, meta de 50 datas e o que acontece nos próximos 14 dias.", adm ? "Ver o painel" : "Ver a operação")}
+        ${atalho(adm ? "estrategia" : "operacao", "#7c8ff3", mes, mes == null ? "" : `de ${metaMes} datas este mês`, "Como a rede está indo", adm ? "Cidades, casas e artistas que estão acima ou abaixo da média, e onde abrir datas a seguir." : `Calendário do mês, meta de ${metaMes} datas e o que acontece nos próximos 14 dias.`, adm ? "Ver o painel" : "Ver a operação")}
         ${atalho("operacao", "#f9b436", alertas, alertas == null ? "" : alertas === 1 ? "ponto" : "pontos", "O que precisa de atenção", "Datas sem link de ingressos, noites sem público lançado e status desatualizados no Notion.", "Ver os alertas")}
         ${atalho("convites", "#fcdbe5", conv, conv === 1 ? "convite esperando" : "convites esperando", "Chamar alguém para a rede", "Convide uma artista ou casa que já trabalha com o Tranquilo. Ela recebe o link e o tutorial.", "Fazer um convite")}
       </div>
